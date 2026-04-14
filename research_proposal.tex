@@ -1,0 +1,45 @@
+\documentclass[12pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{amsmath}
+\usepackage{hyperref}
+
+\geometry{a4paper, margin=1in}
+
+\title{Research Proposal: Addressing Class Imbalance in Combinatorial Optimization-based Feature Selection for IDS}
+\author{Like Wang}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+For the upcoming presentation and research project, Prof. Choudhury have recommended the following base paper: \textbf{"A novel combinatorial optimization based feature selection method for network intrusion detection"} by Nazir and Khan, published in \textit{Computers \& Security} (2021). This paper addresses the critical challenge of high-dimensional data in Network Intrusion Detection Systems (NIDS) by proposing a hybrid metaheuristic approach to identify the most relevant feature subsets.
+
+\section{Brief on the Paper}
+The base paper focuses on the "curse of dimensionality" in modern network datasets, specifically the UNSW-NB15 dataset. High-dimensional data increases computational overhead and often degrades the performance of machine learning classifiers due to redundant and noisy features.
+
+\textbf{Methodology:} The authors propose a wrapper-based feature selection method called \textbf{TS-RF}. It utilizes \textbf{Tabu Search (TS)}, a combinatorial optimization algorithm, to navigate the exponential search space of feature subsets ($2^{43}$ combinations). To evaluate each subset, a \textbf{Random Forest (RF)} classifier is employed as the fitness evaluator. The fitness function is defined as:
+\[ f(cost) = w_1 \cdot e + w_2 \cdot n + w_3 \cdot fpr \]
+where $e$ is the classification error, $n$ is the number of features, and $fpr$ is the false positive rate.
+
+\textbf{Contributions:} The TS-RF model achieved a feature reduction of over 60\% while simultaneously improving detection accuracy and reducing the False Positive Rate (FPR). It demonstrated that metaheuristic search could effectively isolate features that distinguish rare attack classes from normal traffic.
+
+\section{Your Plan for the Project}
+While the base paper significantly reduces dimensionality, it acknowledges a persistent challenge: the \textbf{Class Imbalance Problem}. In the UNSW-NB15 dataset, the distribution of attack categories is highly skewed. For instance, "Normal" and "Generic" instances dominate the dataset, while "Worms" and "Analysis" classes represent less than 1\% of the total samples. This imbalance often leads the TS-RF model to favor majority classes to minimize the global error rate ($e$).
+
+
+
+\textbf{Proposed Extension:} My project aims to integrate data-level or algorithm-level balancing techniques into the TS-RF framework. The plan includes:
+\begin{itemize}
+    \item \textbf{Data-level Balancing:} Implementing \textbf{SMOTE (Synthetic Minority Over-sampling Technique)} during the evaluation phase of the Tabu Search. By generating synthetic samples for minority classes before the RF evaluation, the fitness function will receive a more representative performance metric.
+    \item \textbf{Cost-Sensitive Learning:} Modifying the Random Forest evaluator into a \textbf{Cost-Sensitive Random Forest}. This involves assigning a higher penalty (weight) to misclassifications of minority classes within the fitness function.
+\end{itemize}
+The objective is to determine if balancing the dataset prior to feature selection allows Tabu Search to identify a more "robust" feature subset that specifically enhances the Recall and F1-score of rare attacks without compromising overall accuracy.
+
+\section{Any Other Related Work}
+Feature selection in IDS is a mature field with various metaheuristic implementations. Related literatures have explored \textbf{Genetic Algorithms (GA)} and \textbf{Particle Swarm Optimization (PSO)} for similar tasks. Recent studies, such as those by Yan et al. (2018), have suggested that the combination of SMOTE with ensemble learners can significantly boost the detection of "Low-frequency" attacks. Additionally, research into \textbf{Auto-encoders} for unsupervised feature extraction provides a potential alternative to the discrete combinatorial search used in the base paper.
+
+\end{document}
