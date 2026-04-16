@@ -1,0 +1,78 @@
+\relax 
+\citation{liao2013idsreview,hindy2018taxonomy}
+\citation{buczak2016survey,hindy2018taxonomy}
+\citation{khammassi2017galr,mohammadi2019combined,kasongo2020wrapper}
+\citation{nazir2021tsrf}
+\citation{glover1989tabu,glover1990tabu}
+\citation{breiman2001rf}
+\citation{chawla2002smote}
+\@writefile{toc}{\contentsline {section}{\numberline {I}Introduction}{1}{}\protected@file@percent }
+\citation{liao2013idsreview,mohammadi2019combined}
+\citation{khammassi2017galr}
+\citation{mohammadi2019combined}
+\citation{kasongo2020wrapper}
+\citation{moustafa2015unsw,moustafa2016evaluation}
+\citation{nazir2021tsrf}
+\@writefile{toc}{\contentsline {section}{\numberline {II}Related Work}{2}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-A}}The Base TS-RF Paper}{2}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces Overview of the proposed ECO-TS-RF pipeline. The original TS-RF search structure is preserved, while the evaluator is augmented with imbalance-aware learning and a minority-aware cost function.}}{2}{}\protected@file@percent }
+\providecommand*\caption@xref[2]{\@setref\relax\@undefined{#1}}
+\newlabel{fig:flowchart}{{1}{2}{}{figure.1}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {III}Our Proposed Scheme}{2}{}\protected@file@percent }
+\newlabel{sec:proposed}{{III}{2}{}{section.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-A}}Design Rationale}{2}{}\protected@file@percent }
+\citation{chawla2002smote}
+\citation{moustafa2015unsw}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-B}}Imbalance-Aware Evaluator}{3}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {III-B}1}SMOTE/SMOTENC Integration}{3}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {III-B}2}Cost-Sensitive Random Forest}{3}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {III-B}3}Minority-Aware Objective}{3}{}\protected@file@percent }
+\newlabel{eq:eco_cost}{{3}{3}{}{equation.3}{}}
+\@writefile{loa}{\contentsline {algorithm}{\numberline {1}{\ignorespaces ECO-TS-RF}}{3}{}\protected@file@percent }
+\newlabel{alg:eco-ts-rf}{{1}{3}{}{algorithm.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-C}}Search Procedure}{3}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {IV}Experiments and Results}{3}{}\protected@file@percent }
+\newlabel{sec:eval}{{IV}{3}{}{section.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-A}}Experimental Setup}{3}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Class distribution of the UNSW-NB15 training split. The heavy skew motivates imbalance-aware evaluation and optimization.}}{4}{}\protected@file@percent }
+\newlabel{fig:classdist}{{2}{4}{}{figure.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-B}}Implementation Details}{4}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-C}}Overall Comparison}{4}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-D}}Minority-Class Analysis}{4}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-E}}Complexity and Selected Feature Sets}{4}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-F}}Confusion-Matrix Discussion}{4}{}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {I}{\ignorespaces Overall comparison between the baseline and the imbalance-aware ECO-TS-RF variants on the full official split}}{5}{}\protected@file@percent }
+\newlabel{tab:overall-results}{{I}{5}{}{table.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces Overall metric comparison. The enhanced schemes trade a small amount of global accuracy for substantially better minority recall and, in the cost-sensitive case, better Macro-F1 and lower FPR.}}{5}{}\protected@file@percent }
+\newlabel{fig:overall}{{3}{5}{}{figure.3}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {II}{\ignorespaces Best recall achieved for each minority class and the corresponding gain over TS-RF}}{5}{}\protected@file@percent }
+\newlabel{tab:minority-improvements}{{II}{5}{}{table.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-G}}Comparison with the Original Scheme}{5}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-H}}Search Convergence}{5}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Minority-class recall comparison. The imbalance-aware evaluators strongly improve Analysis, Backdoor, Shellcode, and Worms relative to the baseline TS-RF.}}{6}{}\protected@file@percent }
+\newlabel{fig:minority-recall}{{4}{6}{}{figure.4}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces Selected feature counts. Under the current budget, the enhanced methods use a very similar subset size to the baseline.}}{6}{}\protected@file@percent }
+\newlabel{fig:featurecount}{{5}{6}{}{figure.5}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces Confusion matrix of ECO-TS-RF-CS, the best-performing scheme under the final experimental budget.}}{6}{}\protected@file@percent }
+\newlabel{fig:confusion}{{6}{6}{}{figure.6}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces Best-so-far selection cost across tabu-search iterations. The enhanced objectives drive the search toward different operating points from the baseline TS-RF.}}{6}{}\protected@file@percent }
+\newlabel{fig:searchhistory}{{7}{6}{}{figure.7}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-I}}Operational Interpretation}{6}{}\protected@file@percent }
+\bibstyle{IEEEtran}
+\bibdata{ref}
+\bibcite{liao2013idsreview}{1}
+\bibcite{hindy2018taxonomy}{2}
+\bibcite{buczak2016survey}{3}
+\bibcite{khammassi2017galr}{4}
+\bibcite{mohammadi2019combined}{5}
+\bibcite{kasongo2020wrapper}{6}
+\bibcite{nazir2021tsrf}{7}
+\bibcite{glover1989tabu}{8}
+\bibcite{glover1990tabu}{9}
+\bibcite{breiman2001rf}{10}
+\bibcite{chawla2002smote}{11}
+\bibcite{moustafa2015unsw}{12}
+\bibcite{moustafa2016evaluation}{13}
+\@writefile{toc}{\contentsline {section}{\numberline {V}Conclusion and Future Work}{7}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{References}{7}{}\protected@file@percent }
+\gdef \@abspage@last{7}

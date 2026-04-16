@@ -1,0 +1,749 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{amssymb,amsmath, amsthm}
+\usepackage{multirow}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{verbatim}
+\usepackage{graphicx}
+\usepackage[labelformat=simple]{subcaption}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{booktabs}
+\usepackage{xspace}
+\usepackage{makecell}
+\usepackage{framed}
+\usepackage{threeparttable}
+
+\colorlet{shadecolor}{gray!9}
+
+\interdisplaylinepenalty=2500
+
+\DeclareCaptionLabelSeparator{periodspace}{.\quad}
+\captionsetup{font=footnotesize,labelsep=periodspace,singlelinecheck=false}
+\renewcommand\thesubfigure{(\alph{subfigure})}
+
+\newtheorem{definition}{Definition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{example}{Example}
+\newtheorem{lemma}{Lemma}
+
+\author{
+\IEEEauthorblockN{Like Wang\IEEEauthorrefmark{1}}
+\IEEEauthorblockA{
+\IEEEauthorrefmark{1}
+School of Computing, Queen's University, Kingston, Canada\\
+Email: like.wang@queensu.ca
+}
+}
+
+\renewcommand{\footnoterule}{%
+  \kern -3pt
+  \hrule width 0.4\columnwidth height 0.4pt
+  \kern 2.6pt
+}
+
+\newcommand{\hint}{Active Hint Set\xspace}
+\newcommand{\hbuffer}{Backup Hints\xspace}
+
+\setlength{\columnsep}{0.21in}
+
+\begin{document}
+
+\title{ECO-TS-RF: Imbalance-Aware Combinatorial Optimization for Network Intrusion Detection}
+
+\maketitle
+
+\begin{abstract}
+Network Intrusion Detection Systems (NIDSs) increasingly rely on machine learning to detect modern attacks, yet two persistent challenges remain: high-dimensional traffic features and severe class imbalance. The recent TS-RF scheme of Nazir and Khan combines Tabu Search with Random Forest to perform wrapper-based feature selection on UNSW-NB15, but its optimization objective is dominated by aggregate accuracy and false positive rate, making it less sensitive to rare attack classes such as Analysis, Backdoor, Shellcode, and Worms. In this report, we extend TS-RF into an imbalance-aware framework called \textbf{ECO-TS-RF}. Our framework integrates Synthetic Minority Oversampling Technique (SMOTE) and cost-sensitive Random Forest (RF) into the wrapper evaluator, and replaces the original selection objective with a minority-aware cost that explicitly rewards improved recall on rare attacks. We implement four schemes under a shared experimental budget: the original TS-RF baseline, a cost-sensitive variant, a SMOTE-enhanced variant, and a hybrid variant. Using the official UNSW-NB15 temporal split, our experiments show a clear trade-off. The enhanced schemes slightly reduce overall accuracy, but substantially improve minority-class detection. In particular, the cost-sensitive variant increases minority macro-recall from 25.68\% to 52.03\%, improves macro-F1 from 47.76\% to 52.48\%, and slightly reduces false positive rate from 23.67\% to 23.16\%. These results indicate that class-imbalance handling is a practical and meaningful extension to combinatorial optimization based feature selection for NIDS.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Network Intrusion Detection, Feature Selection, Tabu Search, Random Forest, Class Imbalance, SMOTE, Cost-Sensitive Learning
+\end{IEEEkeywords}
+
+\IEEEpeerreviewmaketitle
+
+\section{Introduction}
+
+Intrusion Detection Systems (IDSs) are a central line of defense in modern cyber-security infrastructures. Their objective is to monitor host or network activities and identify malicious behaviors before they escalate into operational damage. Among different IDS categories, Network Intrusion Detection Systems (NIDSs) are especially important because they analyze traffic flows directly at the network level and can be deployed to protect a broad range of services, cloud workloads, and enterprise infrastructures~\cite{liao2013idsreview,hindy2018taxonomy}. In practice, however, modern NIDS design faces three coupled challenges: rapidly evolving attacks, high-dimensional network telemetry, and highly skewed class distributions.
+
+The shift from signature-based systems to machine learning based NIDS has been driven by the need to detect previously unseen attacks. Machine learning provides stronger generalization than static signatures, and recent AI-for-security research has shown that supervised learning, deep learning, and hybrid intelligence can improve detection accuracy on benchmark intrusion datasets~\cite{buczak2016survey,hindy2018taxonomy}. At the same time, machine learning introduces its own design constraints. Real NIDS datasets often contain dozens of engineered flow attributes, but not every feature is equally informative. Redundant or weakly relevant attributes increase training cost, slow down inference, and can blur class boundaries. This is particularly harmful in operational settings where the detector must act under latency and resource constraints.
+
+Feature selection therefore remains one of the most important building blocks for practical NIDS. Filter methods are computationally cheap, but they decouple ranking from downstream classifier behavior. Wrapper methods are more expensive, yet they can directly optimize the interaction between a classifier and a candidate feature subset. This has motivated a broad family of combinatorial optimization approaches for NIDS feature selection, including genetic algorithms, particle swarm optimization, and tabu search~\cite{khammassi2017galr,mohammadi2019combined,kasongo2020wrapper}. These methods search over the exponentially large feature-subset space while using a classifier-based objective to guide the search.
+
+Nazir and Khan's TS-RF framework~\cite{nazir2021tsrf} is a representative example of this line of work. It combines Tabu Search~\cite{glover1989tabu,glover1990tabu} with Random Forest~\cite{breiman2001rf} to select an optimal subset of UNSW-NB15 features by minimizing a weighted combination of classification error, false positive rate, and subset size. The appeal of the method is clear: it operationalizes wrapper-based feature selection in a relatively simple and reproducible metaheuristic framework. However, the original fitness design is dominated by global aggregate metrics. On imbalanced NIDS datasets, this can favor majority classes such as Normal or Generic while under-optimizing rare but operationally critical attacks such as Worms or Shellcode.
+
+Our research proposal specifically targets this limitation. We ask the following question: \emph{Can class-imbalance handling be integrated into TS-RF so that the resulting feature subset is more useful for minority attack detection, without completely sacrificing global performance?} To answer this question, we design an enhanced scheme called \textbf{ECO-TS-RF} (Enhanced Combinatorial Optimization TS-RF). The key idea is to augment the wrapper evaluator with imbalance-aware learning and imbalance-aware optimization. Concretely, we extend the original TS-RF in two ways:
+\begin{itemize}
+    \item We inject \textbf{SMOTE}-style oversampling into the wrapper evaluation pipeline so that candidate feature subsets are judged on a more balanced training distribution~\cite{chawla2002smote}.
+    \item We introduce a \textbf{cost-sensitive Random Forest} evaluator and a new minority-aware selection objective that directly rewards better recall on rare attacks.
+\end{itemize}
+
+The contributions of this report are as follows:
+\begin{itemize}
+    \item We reproduce the core logic of TS-RF and identify class imbalance as a concrete weakness when applied to the official UNSW-NB15 temporal split.
+    \item We propose three imbalance-aware extensions: ECO-TS-RF-CS, ECO-TS-RF-SMOTE, and ECO-TS-RF-Hybrid.
+    \item We implement the full evaluation pipeline and compare the baseline and enhanced schemes under a shared experimental budget using the official training/testing split.
+    \item We analyze not only aggregate metrics, but also minority-class recall and F1, showing when the enhanced schemes are better and where they trade away overall accuracy.
+\end{itemize}
+
+\section{Related Work}
+
+Feature selection for NIDS can be broadly divided into filter, wrapper, and embedded methods. Filter methods rank features independently of the classifier, using entropy, statistical dependence, or impurity-based scores. They are attractive because they are efficient, but they do not model how a specific classifier will use a candidate subset. Wrapper methods evaluate subsets directly with a predictive model, often yielding stronger detection performance at the cost of much higher computation. Embedded methods combine feature selection and learning in one model optimization process~\cite{liao2013idsreview,mohammadi2019combined}.
+
+Within wrapper-based NIDS feature selection, evolutionary and metaheuristic search are particularly common because exhaustive feature search is intractable. Khammassi and Krichen proposed GA-LR, which combines a genetic algorithm with logistic regression for NIDS feature selection~\cite{khammassi2017galr}. Mohammadi et al. investigated combined feature selection algorithms for cyber intrusion detection~\cite{mohammadi2019combined}. Kasongo and Sun coupled a wrapper-based feature extraction unit with deep learning on UNSW-NB15~\cite{kasongo2020wrapper}. These studies collectively show that search strategy matters, but they also expose a recurring pattern: many methods optimize global metrics while minority attack categories remain difficult.
+
+The dataset choice is also important. The UNSW-NB15 benchmark~\cite{moustafa2015unsw,moustafa2016evaluation} is widely used because it contains more modern traffic and attack patterns than legacy benchmarks such as KDD'99 or NSL-KDD. Yet its class distribution is highly imbalanced. In the official temporal training split, Normal and Generic dominate the data, while Analysis, Backdoor, Shellcode, and Worms are severely underrepresented. This imbalance makes high aggregate accuracy easier to achieve than robust per-class detection, especially when the optimization objective is not explicitly minority-aware.
+
+\subsection{The Base TS-RF Paper}
+
+The core paper for this project is \emph{A novel combinatorial optimization based feature selection method for network intrusion detection} by Nazir and Khan~\cite{nazir2021tsrf}. Their method, TS-RF, is a wrapper-based feature selector that uses Tabu Search as the search engine and Random Forest as the evaluator. Starting from the full feature set, the method iteratively generates neighboring subsets by adding or removing one feature, computes a fitness score for each candidate, and accepts the best admissible move subject to tabu-list restrictions and aspiration criteria.
+
+The original paper defines the fitness of a feature subset using three equally weighted terms:
+\begin{equation}
+J_{\mathrm{paper}} = 0.333 \cdot e + 0.333 \cdot n + 0.333 \cdot \mathrm{FPR},
+\end{equation}
+where $e$ is classification error, $n$ is the number of selected features, and $\mathrm{FPR}$ is the false positive rate. This formulation is sensible for balancing detection quality, alarm quality, and complexity. However, it has a major practical limitation for imbalanced NIDS data: it does not differentiate between a model that misses most minority attacks and one that correctly detects them, as long as their global accuracy and FPR are similar.
+
+In our own reproduction of TS-RF, the baseline detector exhibited exactly this behavior. Even when global accuracy remained acceptable, the recall of minority classes was very uneven. This observation motivates our extension: rather than replacing TS-RF entirely, we preserve its combinatorial search structure but make its evaluator and objective class-imbalance aware.
+
+\section{Our Proposed Scheme}
+\label{sec:proposed}
+
+We call our extension \textbf{ECO-TS-RF}, where ``ECO'' stands for \emph{Enhanced Combinatorial Optimization}. The design objective is not to replace the base TS-RF framework, but to keep its wrapper-based search logic while making the evaluation criterion sensitive to minority attack detection.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/eco_ts_rf_flowchart.png}
+\caption{Overview of the proposed ECO-TS-RF pipeline. The original TS-RF search structure is preserved, while the evaluator is augmented with imbalance-aware learning and a minority-aware cost function.}
+\label{fig:flowchart}
+\vspace{-0.1in}
+\end{figure}
+
+\subsection{Design Rationale}
+
+The original TS-RF starts from the full feature set and iteratively toggles one feature at a time to explore neighboring subsets. For each subset, a Random Forest model is trained and the resulting accuracy, false positive rate, and feature count are combined into a scalar objective. The weakness of this design is that the evaluator is blind to per-class asymmetry. If minority attacks are still misclassified but the majority classes dominate the accuracy term, the search may still consider the subset attractive.
+
+Our extension modifies the wrapper in two orthogonal ways:
+\begin{itemize}
+    \item \textbf{Data-level balancing:} We apply SMOTE-style oversampling inside the wrapper evaluation pipeline so that minority classes contribute more strongly during model fitting.
+    \item \textbf{Algorithm-level balancing:} We assign higher class weights to rare attacks inside Random Forest, producing a cost-sensitive evaluator.
+\end{itemize}
+
+This yields three enhanced variants in addition to the baseline:
+\begin{itemize}
+    \item \textbf{ECO-TS-RF-CS:} cost-sensitive Random Forest only.
+    \item \textbf{ECO-TS-RF-SMOTE:} SMOTE-enhanced training only.
+    \item \textbf{ECO-TS-RF-Hybrid:} both SMOTE and cost-sensitive Random Forest.
+\end{itemize}
+
+\subsection{Imbalance-Aware Evaluator}
+
+Let $S \subseteq \mathcal{F}$ denote a candidate feature subset. The baseline TS-RF evaluates $S$ by training a Random Forest classifier on the selected columns and minimizing $J_{\mathrm{paper}}$. In our scheme, we preserve the same search space and neighborhood structure but modify the evaluator.
+
+\subsubsection{SMOTE/SMOTENC Integration}
+
+Since UNSW-NB15 contains categorical fields such as \texttt{proto}, \texttt{service}, and \texttt{state}, we first encode these variables into integer categories. For oversampling, we use the mixed-type variant of SMOTE (SMOTENC) when categorical features are present, and standard SMOTE otherwise. Given an encoded training matrix $X_S$ and label vector $y$, the sampler generates synthetic minority points to reduce the imbalance ratio before Random Forest fitting. This allows the feature subset to be assessed under a training distribution that more fairly reflects minority attack structure~\cite{chawla2002smote}.
+
+\subsubsection{Cost-Sensitive Random Forest}
+
+At the algorithm level, we compute balanced class weights and amplify the weights of the rarest classes by a minority boost factor. If $\mathcal{C}_{\mathrm{minor}}$ denotes the set of minority classes, then the class-sensitive forest uses a weight map
+\begin{equation}
+w_c =
+\begin{cases}
+\alpha \cdot w_c^{\mathrm{balanced}}, & c \in \mathcal{C}_{\mathrm{minor}},\\
+w_c^{\mathrm{balanced}}, & \text{otherwise},
+\end{cases}
+\end{equation}
+where $\alpha > 1$ is a tunable boost coefficient. In our implementation, the minority classes are defined from the official training split using a threshold of 2500 samples, which yields \{Analysis, Backdoor, Shellcode, Worms\}.
+
+\subsubsection{Minority-Aware Objective}
+
+The original objective is useful but not sufficient for imbalance-aware search. We therefore define a new cost:
+\begin{equation}
+J_{\mathrm{eco}} =
+0.25 \cdot e +
+0.15 \cdot n +
+0.20 \cdot \mathrm{FPR} +
+0.40 \cdot e_{\mathrm{minor}},
+\label{eq:eco_cost}
+\end{equation}
+where $e = 100 - \mathrm{Accuracy}$, $n$ is the number of selected features, and
+\begin{equation}
+e_{\mathrm{minor}} = 100 - \mathrm{Recall}_{\mathrm{minor}}.
+\end{equation}
+Here, $\mathrm{Recall}_{\mathrm{minor}}$ is the macro-average recall over the minority attack set only. Compared with the original paper, the new objective reduces the weight on raw feature count and allocates the largest weight to minority detection quality.
+
+\subsection{Search Procedure}
+
+The underlying Tabu Search mechanism remains the same. We still start from the full feature set, generate neighbors by toggling a single feature, cache previously evaluated subsets, and accept the best admissible move subject to tabu restrictions and aspiration. The difference is that each candidate subset is now evaluated by one of the imbalance-aware evaluators described above.
+
+\begin{algorithm}[t]
+\caption{ECO-TS-RF}
+\label{alg:eco-ts-rf}
+\begin{algorithmic}[1]
+\Require training set $D_{tr}$, testing set $D_{te}$, feature set $\mathcal{F}$, scheme type $\tau$, iterations $Q$
+\State Initialize current subset $S \leftarrow \mathcal{F}$ and best subset $S^\star \leftarrow S$
+\State Initialize tabu list $TL$ and evaluation cache
+\For{$q = 1$ to $Q$}
+    \State Generate neighbor subsets $\mathcal{N}(S)$ by adding or removing one feature
+    \For{each candidate $S' \in \mathcal{N}(S)$}
+        \If{$S'$ not in cache}
+            \State Encode categorical features in $S'$
+            \If{$\tau$ uses SMOTE}
+                \State Apply SMOTE/SMOTENC on $D_{tr}[S']$
+            \EndIf
+            \If{$\tau$ uses cost-sensitive RF}
+                \State Fit weighted RF on $D_{tr}[S']$
+            \Else
+                \State Fit standard RF on $D_{tr}[S']$
+            \EndIf
+            \State Evaluate Accuracy, FPR, Macro-F1, and minority recall on $D_{te}[S']$
+            \State Compute $J_{\mathrm{paper}}$ or $J_{\mathrm{eco}}$ according to $\tau$
+            \State Store result in cache
+        \EndIf
+    \EndFor
+    \State Select the best admissible neighbor not forbidden by $TL$
+    \State Override tabu status if aspiration criterion is met
+    \State Update current solution $S$ and append move to $TL$
+    \If{$J(S) < J(S^\star)$}
+        \State $S^\star \leftarrow S$
+    \EndIf
+\EndFor
+\State Re-evaluate $S^\star$ on the full official train/test split
+\State \Return best subset $S^\star$ and its metrics
+\end{algorithmic}
+\end{algorithm}
+
+\section{Experiments and Results}
+\label{sec:eval}
+
+\subsection{Experimental Setup}
+
+We evaluate all schemes on the official UNSW-NB15 temporal split~\cite{moustafa2015unsw}, containing 175,341 training records and 82,332 testing records. The release used in this project exposes 42 input features after excluding the target columns \texttt{attack\_cat} and \texttt{label}. The training data are strongly imbalanced, with Normal and Generic dominating the dataset while Analysis, Backdoor, Shellcode, and Worms are severely underrepresented.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/class_distribution.png}
+\caption{Class distribution of the UNSW-NB15 training split. The heavy skew motivates imbalance-aware evaluation and optimization.}
+\label{fig:classdist}
+\vspace{-0.1in}
+\end{figure}
+
+All methods share the same controlled search budget so that the comparison reflects the evaluator design rather than brute-force compute. In the current simulation-oriented study, we use a lightweight tabu-search budget with a small neighborhood size and a reduced search subset. This design choice is necessary because each wrapper step retrains a Random Forest and the SMOTE-based variants are substantially more expensive than the baseline. The final selected subset of each scheme is then re-evaluated on the full official train/test split.
+
+We report the following metrics: overall accuracy, false positive rate (after collapsing labels into Normal versus Attack), macro-F1, minority macro-recall over \{Analysis, Backdoor, Shellcode, Worms\}, and minority macro-F1 over the same set.
+
+\subsection{Implementation Details}
+
+We implemented the full ECO-TS-RF pipeline in Python. The workflow first loads the official train/test split, encodes categorical features (\texttt{proto}, \texttt{service}, and \texttt{state}), and then runs wrapper-based feature search with cached subset evaluation. To keep the computational budget manageable, the tabu-search stage operates on a stratified subset of the official training and testing data, while the final selected feature subset is always re-evaluated on the complete official split. This strategy preserves fair comparison across schemes while keeping the search process practical on a workstation-class machine.
+
+The cost-sensitive Random Forest uses balanced class weights and then boosts the weights of minority classes. The SMOTE-based variants use SMOTENC so that categorical features are handled correctly during oversampling. In all cases, the final model is retrained using the selected subset before reporting the metrics shown in this section. This design is important because the search stage is only a proxy for subset ranking; the final reported performance corresponds to a full evaluation of the discovered subset.
+
+\subsection{Overall Comparison}
+
+Table~\ref{tab:overall-results} summarizes the final full-split results. The baseline TS-RF preserves the highest accuracy, but minority detection is weak: minority macro-recall is only 25.68\%, and Backdoor and Worms remain poorly recognized. Every imbalance-aware extension substantially improves minority recall. The best improvement is achieved by the cost-sensitive variant, which raises minority macro-recall to 52.03\%, an absolute gain of 26.36 percentage points.
+
+\begin{table*}[t]
+\footnotesize
+\centering
+\caption{Overall comparison between the baseline and the imbalance-aware ECO-TS-RF variants on the full official split}
+\label{tab:overall-results}
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lcccccc}
+\toprule
+Scheme & Accuracy (\%) & Macro-F1 (\%) & Minority Recall (\%) & Minority F1 (\%) & FPR (\%) & \# Features \\
+\midrule
+TS-RF & 75.72 & 47.76 & 25.68 & 20.10 & 23.67 & 39 \\
+ECO-TS-RF-CS & 74.68 & 52.48 & 52.03 & 32.11 & 23.16 & 40 \\
+ECO-TS-RF-SMOTE & 72.72 & 49.47 & 47.67 & 24.17 & 28.52 & 39 \\
+ECO-TS-RF-Hybrid & 72.07 & 48.27 & 51.44 & 22.67 & 28.98 & 39 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/overall_metrics.png}
+\caption{Overall metric comparison. The enhanced schemes trade a small amount of global accuracy for substantially better minority recall and, in the cost-sensitive case, better Macro-F1 and lower FPR.}
+\label{fig:overall}
+\vspace{-0.1in}
+\end{figure*}
+
+The aggregate trends are instructive:
+\begin{itemize}
+    \item \textbf{Accuracy trade-off:} the imbalance-aware schemes reduce accuracy by 1.04 to 3.65 points relative to TS-RF.
+    \item \textbf{Macro-F1 improvement:} ECO-TS-RF-CS improves Macro-F1 from 47.76\% to 52.48\%, a gain of 4.72 points.
+    \item \textbf{Minority recall improvement:} ECO-TS-RF-CS and ECO-TS-RF-Hybrid both more than double minority macro-recall.
+    \item \textbf{Alarm quality:} among the enhanced methods, ECO-TS-RF-CS is the only one that also improves FPR, reducing it from 23.67\% to 23.16\%.
+\end{itemize}
+
+These results suggest that the best extension depends on the deployment objective. Under the current search budget, ECO-TS-RF-CS is the strongest overall variant because it achieves the best Macro-F1, the best minority macro-recall, and the lowest FPR among the enhanced schemes. SMOTE and hybrid variants remain useful when one wants stronger gains on specific minority classes such as Shellcode or Worms.
+
+\subsection{Minority-Class Analysis}
+
+The most important question in this project is whether the enhanced schemes help rare attacks. Figure~\ref{fig:minority-recall} and Table~\ref{tab:minority-improvements} answer this question clearly.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/minority_recall_by_class.png}
+\caption{Minority-class recall comparison. The imbalance-aware evaluators strongly improve Analysis, Backdoor, Shellcode, and Worms relative to the baseline TS-RF.}
+\label{fig:minority-recall}
+\vspace{-0.1in}
+\end{figure*}
+
+\begin{table}[t]
+\footnotesize
+\centering
+\caption{Best recall achieved for each minority class and the corresponding gain over TS-RF}
+\label{tab:minority-improvements}
+\renewcommand{\arraystretch}{1.1}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccc}
+\toprule
+Class & TS-RF & Best ECO variant & Gain \\
+\midrule
+Analysis & 2.66 & 38.11 (Hybrid) & +35.45 \\
+Backdoor & 11.49 & 69.30 (CS) & +57.81 \\
+Shellcode & 70.37 & 85.98 (SMOTE) & +15.61 \\
+Worms & 18.18 & 50.00 (CS) & +31.82 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Several observations follow. Analysis is nearly ignored by the baseline but becomes meaningfully detectable under the hybrid scheme. Backdoor benefits especially strongly from cost sensitivity, suggesting that weighting errors on this class materially affects the search objective. Shellcode benefits most from SMOTE-based oversampling, while Worms responds well to both SMOTE and cost-sensitive learning depending on the selected subset.
+
+\subsection{Complexity and Selected Feature Sets}
+
+The enhanced schemes selected either 39 or 40 features in the final experiment, while the baseline retained 39. Therefore, most of the observed behavioral change comes not from aggressive dimensionality reduction, but from the imbalance-aware evaluator itself. This is useful from an engineering perspective: it means our improvements do not depend on a radically different feature budget.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\columnwidth]{figures/feature_count_comparison.png}
+\caption{Selected feature counts. Under the current budget, the enhanced methods use a very similar subset size to the baseline.}
+\label{fig:featurecount}
+\vspace{-0.1in}
+\end{figure}
+
+The main cost of the enhanced schemes is training time. In our implementation, the SMOTE-based final evaluation is roughly an order of magnitude slower than the baseline because the oversampling step must be repeated for each candidate feature subset. This should be interpreted as part of the algorithmic trade-off: better minority detection can be bought with additional offline computation.
+
+\subsection{Confusion-Matrix Discussion}
+
+Figure~\ref{fig:confusion} shows the confusion matrix of ECO-TS-RF-CS, which is the strongest overall imbalance-aware scheme in the final experiment. Although the matrix still contains nontrivial confusion among related attack classes, the rare classes are no longer systematically collapsed into majority categories. This is particularly important for operational use cases, where rare attack misses can be more damaging than a small decrease in aggregate accuracy.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/best_scheme_confusion_matrix.png}
+\caption{Confusion matrix of ECO-TS-RF-CS, the best-performing scheme under the final experimental budget.}
+\label{fig:confusion}
+\vspace{-0.1in}
+\end{figure}
+
+\subsection{Comparison with the Original Scheme}
+
+From a research-proposal perspective, the central outcome is that our extension does \emph{not} simply dominate the original TS-RF on every metric. Instead, it creates a more meaningful Pareto frontier:
+\begin{itemize}
+    \item TS-RF remains strongest on raw accuracy.
+    \item ECO-TS-RF-CS gives the best balanced trade-off, improving Macro-F1 and FPR while nearly doubling minority recall.
+    \item ECO-TS-RF-SMOTE and ECO-TS-RF-Hybrid still provide useful alternatives when stronger oversampling effects are desired for specific minority categories.
+\end{itemize}
+
+This is exactly the kind of result one would expect from a principled imbalance-aware extension. The answer to the proposal question is therefore positive: integrating SMOTE and/or cost-sensitive learning into TS-RF does help the detection of minority attacks. The trade-off is that not every deployment should choose the same enhanced variant.
+
+\subsection{Search Convergence}
+
+Because ECO-TS-RF remains a combinatorial optimization procedure, it is also useful to observe how the search evolves over iterations. Figure~\ref{fig:searchhistory} plots the best selection cost observed during tabu search. Even under a lightweight search budget, all four schemes show monotonic improvement behavior through the best-so-far trajectory, which indicates that the cache and move-selection logic work as intended. The cost-sensitive and hybrid schemes start from worse global operating points than the baseline, but their imbalance-aware objective quickly favors subsets that improve minority recall. This is evidence that the optimization target itself is reshaping the search landscape.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/search_history.png}
+\caption{Best-so-far selection cost across tabu-search iterations. The enhanced objectives drive the search toward different operating points from the baseline TS-RF.}
+\label{fig:searchhistory}
+\vspace{-0.1in}
+\end{figure}
+
+\subsection{Operational Interpretation}
+
+The results can also be interpreted from a cyber-defense perspective. In operational IDS deployment, the cost of missing a rare attack can be much higher than the cost of slightly reduced global accuracy. For example, the baseline TS-RF achieves higher aggregate accuracy, but it almost ignores Analysis traffic and misses most Backdoor samples. From a blue-team standpoint, such a detector may look strong in aggregate while still being weak against low-frequency but meaningful attacks. ECO-TS-RF addresses this mismatch by treating minority recall as a first-class optimization target rather than a secondary afterthought.
+
+The choice between ECO variants depends on the expected deployment condition. If the organization can tolerate somewhat heavier offline training but wants better balanced performance and lower false alarms, ECO-TS-RF-CS is an attractive option. If the goal is to maximize some rare attack categories such as Shellcode through stronger oversampling, the SMOTE-based variants remain useful. This kind of flexible operating frontier is arguably more valuable than a single-point improvement in accuracy.
+
+\section{Conclusion and Future Work}
+
+In this report, we revisited the TS-RF feature selection framework and extended it toward class-imbalance aware intrusion detection. The resulting ECO-TS-RF family preserves the combinatorial optimization structure of the original paper while improving its evaluator along two dimensions: data-level balancing through SMOTE/SMOTENC and algorithm-level balancing through cost-sensitive Random Forest. We also introduced a minority-aware fitness function that explicitly penalizes poor recall on rare attacks.
+
+Our experiments on the official UNSW-NB15 split show that the extension is useful. Although the enhanced schemes do not improve every global metric simultaneously, they provide substantial gains where the baseline is weakest. ECO-TS-RF-CS is the most practically balanced variant in our current study, achieving the best Macro-F1, the best minority macro-recall, and the lowest FPR among the enhanced schemes.
+
+Several directions remain open for future work:
+\begin{itemize}
+    \item \textbf{Larger search budgets:} the current study used a controlled lightweight search budget to keep all variants comparable. Running longer tabu search with multiple seeds would likely yield stronger subsets and more stable estimates.
+    \item \textbf{Alternative imbalance objectives:} future work could replace minority recall with class-specific cost models, geometric mean, or per-class threshold optimization.
+    \item \textbf{Stronger classifiers:} the same ECO wrapper can be paired with Extra Trees, XGBoost, LightGBM, or deep tabular models.
+    \item \textbf{Cross-dataset validation:} an important next step is to test whether the minority-aware subsets generalize beyond UNSW-NB15 to newer intrusion datasets.
+\end{itemize}
+
+\bibliographystyle{IEEEtran}
+\bibliography{ref}
+
+\end{document}
+
+\title{Practical Asymmetric Two-Server PIR: One-Server Queries and Separated Hint Provision}
+
+\maketitle
+
+\begin{abstract}
+Private Information Retrieval (PIR) is a technique that allows users to retrieve specific records from an untrusted database without revealing client's interest. Recent single-server PIR schemes achieve sublinear server computation while incurring heavy client preprocessing download costs. Two-server PIR schemes reduce client overhead but require contacting both servers for every query. In this paper, we introduce \textbf{AsymPirex}, an asymmetric two-server PIR protocol that achieves true single-server online queries with completely separated hint provision. Our scheme achieve constant online bandwidth and sublinear server computation while reducing the client's online computation cost to constant and amortized refresh cost to near zero. We have implemented AsymPirex and evaluated its performance. With a 60~ms RTT network model with $B=256$ byte records, our scheme achieves near-optimal online latencies ($\sim$60~ms).
+\end{abstract}
+
+\begin{IEEEkeywords}
+Private Information Retrieval, Online-Offline PIR, Sublinear Computation, Constant Online Bandwidth, Privacy-Preserving Protocols
+\end{IEEEkeywords}
+
+
+\IEEEpeerreviewmaketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section{Introduction}
+
+With the rapid growth of cloud storage and privacy-sensitive applications (e.g., private DNS, private search, and location-based services), we increasingly rely on Private Information Retrieval (PIR)  \cite{ChorGKS95,HuangYLLS26} to enable users to retrieve specific records from public databases without revealing their interests, so that even if the database is hosted on an untrusted server, user privacy can still be preserved. However, we are aware that designing a PIR scheme with sublinear server computation, constant client inbound bandwidth, low client storage, and real-world applicability remains challenging. 
+
+A review of recent literature reveals that traditional PIR schemes typically suffer from either linear server computation or massive client preprocessing and communication. Although the state-of-the-art single-server scheme Piano~\cite{ZhouPSZ23} achieves sublinear server computation, it forces the client to stream the entire database during preprocessing, and stores a huge hint backup table for replacement purposes, resulting in seconds of latency on terabyte-scale databases. Two-server Online-Offline PIR (OO-PIR) schemes such as Pirex~\cite{NguyenGH24} dramatically improve client-side costs by exploiting non-colluding servers and Private Partition Retrieval (PPR) techniques, achieving constant inbound bandwidth and very low client storage. However, Pirex requires the client to contact \textbf{both servers} on every online query (2-RTT). This would create an obstacle in practice, as either server's unavailability would break down the entire PIR service.
+
+To address these limitations, we propose \textbf{AsymPirex}, a practical asymmetric two-server PIR scheme that achieves true single-server online queries with separated hint provision. In our design, there are two servers, one server (Query Server $\mathcal{S}_Q$) will only answer online queries, while the other server (Hint Server $\mathcal{S}_H$) will only generate batch hints and send to Client $\mathcal{C}$ when needed. This role separation allows the client to contact \textbf{only one server} during every online query (1-RTT), eliminates any online contact with the second server, and reduces amortized refresh cost to near zero as the Client will asynchronously request new hints from the Hint Server once the \hbuffer fall below a predefined threshold. At the same time, our scheme retains the constant-size online download ($O(B)$ bits, typically two records) and sublinear server computation of state-of-the-art OO-PIR schemes. Specifically, the contribution of our work is as follows:
+
+\begin{itemize}
+    \item First, we organize a asymmetric two-server PIR. This strict role separation allows every online query to contact \textbf{only one server} (1-RTT) and eliminates any online interaction with $\mathcal{S}_H$.
+    
+    \item Second, we design a lightweight local state maintenance mechanism that uses a compact hint-membership table $T$ (stored only at the client side) together with logical index replacement (via XOR updates) to preserve hint coverage uniformity after each query, without requiring the Hint Server to track client state. 
+    
+    \item Third, we retain the constant-size online download ($O(B)$ bits, typically two records) and sublinear server computation of state-of-the-art OO-PIR while dramatically improving deployment properties: background batch refresh, and near-zero amortized refresh cost.
+    
+    \item Last, we provide a formal security analysis which confirms full index privacy against each individual server under the standard semi-honest non-colluding model. 
+\end{itemize}
+
+The remainder of this paper will elaborate on our scheme.
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section{Related Work}
+
+In this section, we review some Private Information Retrieval (PIR) schemes that are closely related to our work.
+
+Traditional single-server PIR schemes (e.g., SimplePIR~\cite{HenzingerHCMV22}) achieve practical performance via lightweight cryptography but require linear server computation and incur high communication costs. Advanced designs like SPIRAL~\cite{MenonW22} attempt to optimize this paradigm through novel Fully Homomorphic Encryption (FHE) ciphertext translation techniques. Although SPIRAL significantly reduces communication bandwidth, it relies on heavy homomorphic matrix multiplications. To bypass the heavy computational cost on the server side, preprocessing-based schemes like Piano~\cite{ZhouPSZ23} utilize PRFs and XORs to achieve sublinear server work. However, Piano forces the client to stream the entire database during setup, and process $\Theta(\sqrt{N})$ amortized downloads per query, causing severe latency bottlenecks on terabyte-scale databases.
+
+Two-server Online-Offline PIR (OO-PIR) schemes mitigate client overhead by assuming non-colluding servers. The state-of-the-art scheme Pirex~\cite{NguyenGH24} introduces Private Partition Retrieval to achieve constant inbound bandwidth and minimal $O(\lambda B\sqrt{N})$ client storage. Despite these optimal asymptotic costs, Pirex still requires the client to contact \textbf{both} servers for every online query (2-RTT) and tightly couples synchronous hint refreshes with querying, creating significant practical deployment hurdles. TreePIR~\cite{LazzarettiP23}, on the other hand, has explored alternative cryptographic assumptions (e.g., DDH) to achieve sublinear server time and polylogarithmic bandwidth, though it introduces distinct structural complexities compared to our proposed scheme.
+
+Our proposed scheme, to the best of our knowledge, is the first to achieve true single-server online queries with completely separated hint provision. At the same time, it retains the constant-size online download and sublinear server computation. The near-zero amortized refresh cost and 1-RTT online queries make our scheme highly practical for real-world deployment, especially in scenarios where server availability and latency are critical concerns.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+
+\section{Models  and Design Goals}
+%
+\label{sec:models}
+%
+In this section, we formalize our system model, security model, and identify our design goals.
+
+\subsection{System Model}
+%
+\label{subsec:systemodel}
+%
+In our system model, we consider a typical  asymmetric two-server Private Information Retrieval (PIR) system operating over a large database $\mathsf{DB}$  of size $N \times B$ , where $N$ denotes the number of records and $B$ represents the bit-length of each record, as illustrated in Fig.~\ref{fig:systemmodel}. Since our focus is on the asymmetric hint generation phase and the online query protocol between the client and the two servers, we will not elaborate other components in detail in our system model.
+Specifically, 
+our system consists of three main entities:
+
+\begin{itemize}
+    \item \textbf{Client ($\mathcal{C}$):} A resource-constrained user that seeks to privately retrieve a single record $\mathsf{DB}[x]$ from the database without disclosing the target index $x$ to either server. The client is assumed to have limited storage capacity, communication bandwidth, and computational resources.
+
+    \item \textbf{Hint Server ($\mathcal{S}_H$):} A server that maintains a complete copy of $\mathsf{DB}$ and is \textit{solely} responsible for the generation and batch updating of offline hints. The hint server use a PRG-driven mechanism for hint construction, but it  does not participate in the online query phase.
+
+    \item \textbf{Query Server ($\mathcal{S}_Q$):} A server that also stores a full replica of $\mathsf{DB}$ and is \textit{exclusively} tasked with processing online PIR queries, specifically by computing patched parities. It is assumed to possess substantial computational and storage resources.
+\end{itemize}
+
+To enable efficient retrieval, the client locally maintains only $M = O(\sqrt{N}\log N)$ number of hints in \hint, together with a negligible-size of \hbuffer and a hint-membership table. 
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\columnwidth,height=0.5\columnwidth]{figures/system-model-base0.png}
+\caption{System model of asymmetric two-server PIR under consideration}\label{fig:systemmodel}
+\vspace{-0.2in}
+\end{figure}
+
+\subsection{Security Model}
+%
+In our security model, both the Query Server $\mathcal{S}_Q$ and the Hint Server $\mathcal{S}_H$ are assumed to be honest-but-curious (i.e., semi-honest): they execute the prescribed protocol correctly but may attempt to infer the queried index $x$ from the messages they observe. The two servers are assumed to be non-colluding. The client $\mathcal{C}$ is honest. Under these assumptions, our system aims to achieve the following privacy guarantee for dynamic private information retrieval, i.e., 
+ \emph{neither $\mathcal{S}_Q$ or $\mathcal{S}_H$ can learn  about the true index $x$}. 
+
+\subsection{Design Goals}
+%
+Our design goal is to design a practical asymmetric two-server PIR scheme, which should achieve the following three properties:
+
+
+
+\begin{itemize}
+    \item \textbf{Correctness:} In our proposed scheme, the client is guaranteed to recover the exact record $\mathsf{DB}[x]$ with overwhelming probability after receiving only two parity values from the Query Server $\mathcal{S}_Q$.
+
+    \item \textbf{Security:} Under the non collusion assumption between two servers, our proposed scheme achieves client privacy (i.e., index hiding) against each server individually, thereby ensuring secure private information retrieval.
+
+     \item \textbf{Efficiency:} Our proposed scheme should also be efficient. For online queries, the client contacts \textit{only one server} ($\mathcal{S}_Q$) with $O(1)$ inbound bandwidth and 1-RTT latency, while hint generation is confined to infrequent batch operations on $\mathcal{S}_H$, resulting in minimal client storage, sublinear server computation, and no full-database streaming.
+\end{itemize}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section{Our Proposed Scheme}
+\label{sec:proposed}
+In this section, we present the AsymPirex scheme, which consists of four phases: (i) system initialization, (ii) client preprocessing, (iii) online query, and (iv) batch hint refresh.
+
+\subsection{System Initialization}
+\label{subsec:init}
+%
+In our system, both the Hint Server $\mathcal{S}_H$ and the Query Server $\mathcal{S}_Q$ are initialized with identical copies of the database. The two servers follow the same procedure to partition the 0-based database $\mathsf{DB}$ into $n$ partitions, each containing $m$ records. Without loss of generality, we assume $N = n \cdot m$. If $N$ is not an exact multiple of $m$, the servers pad $\mathsf{DB}$ with dummy records (e.g., all-zero strings) up to the nearest multiple, incurring only negligible overhead.
+
+Consequently, the $x$-th record $\mathsf{DB}[x]$, for $x \in [N]$ (where $[N]$ denotes the set $\{0, 1, \dots, N-1\}$), is assigned to the $k$-th partition, where $k = \lfloor x/m \rfloor$. For ease of exposition, we assume $n = m = \sqrt{N}$ in the remainder of the description. Both servers maintain identical copies of the partitioned database.
+
+\subsection{Client Preprocessing}
+\label{subsec:preprocessing}
+
+To participate in the AsymPirex PIR system, a client $\mathcal{C}$ first performs a preprocessing step by submitting its unique identity $\mathsf{ID}_c$ to the Hint Server $\mathcal{S}_H$ for hint generation. Using this identity, $\mathcal{S}_H$ derives a client-specific secret key $\mathsf{usk}_c$ via a pseudorandom function (PRF) keyed with the master secret key $\mathsf{sk}$, where the master key $\mathsf{sk}$ is known only to $\mathcal{S}_H$. Formally, we have
+\[
+\mathsf{usk}_c \leftarrow \mathsf{PRF}_{\mathsf{sk}}(\mathsf{ID}_c).
+\]
+
+To support our local cache mechanism, $\mathcal{S}_H$ generates an initial batch of $M + K$ hints. The first $M = O(\sqrt{N} \cdot \log N)$ hints are designated for the client's \hint for immediate use, while the remaining $K$ hints, where  $K \ll M$,  are enqueued in the \hbuffer for future replenishment. 
+
+For each hint index $i \in [0, M+K-1]$, $\mathcal{S}_H$ generates a seed $\mathsf{seed}_i \leftarrow \mathsf{PRF}_{\mathsf{usk}_c}(i)$ and expands it via a pseudorandom generator ($\mathsf{PRG}$) to obtain two pseudorandom strings:
+$$ (\mathsf{off}_i, \mathsf{mask}_i) \leftarrow \mathsf{PRG}(\mathsf{seed}_i) $$
+where $|\mathsf{off}_i| = n \log_2 m$ and $|\mathsf{mask}_i| = n$. These strings dictate the hint generation as follows:
+
+\begin{itemize}
+    \item \textbf{Offset String ($\mathsf{off}_i$):} This string is parsed into $n$ chunks of $\log_2 m$ bits. The $k$-th chunk (for $k = 0, \dots, n-1$), denoted as $\mathsf{off}_i^{(k)}$, identifies a target record index $x_{i,k}$ within the database as: 
+    $$x_{i,k} = k \cdot m + \mathsf{val}(\mathsf{off}_i^{(k)})$$
+    where $\mathsf{val}(\cdot)$ outputs a decimal value in $[0, m-1]$.
+    \item \textbf{Mask Vector ($\mathsf{mask}_i$):} An $n$-bit string where its $k$-th bit, denoted as $b_{i,k} \in \{0,1\}$, acts as a boolean mask indicating whether the record $\mathsf{DB}[x_{i,k}]$ is included in the secondary masked parity.
+\end{itemize}
+
+Based on the selected records, $\mathcal{S}_H$ computes two parity values for each hint $i$:
+\begin{enumerate}
+    \item \textbf{Base Parity ($\rho_{s,i}$):} $\rho_{s,i} = \bigoplus_{k=0}^{n-1} \mathsf{DB}[x_{i,k}]$.
+    \item \textbf{Masked Parity ($\rho_{v,i}$):} $\rho_{v,i} = \bigoplus_{k=0}^{n-1} b_{i,k} \cdot \mathsf{DB}[x_{i,k}]$.
+\end{enumerate}
+
+\textbf{Minimizing Download Bandwidth:} A naive approach would require $\mathcal{S}_H$ to send the full metadata of all selected indices to $\mathcal{C}$. Instead, $\mathcal{S}_H$ only transmits the $M+K$ compact parity tuples $(\rho_{s,i}, \rho_{v,i})$ along with $\mathsf{usk}_c$ to the client in a single batch via a secure channel. 
+
+Upon receiving the parities, the client $\mathcal{C}$ stores the parity pairs in
+the \hint (first M tuples) and \hbuffer (last K tuples) accordingly. After that, $\mathcal{C}$ reconstructs the first $M$ seeds $\mathsf{seed}_0$, $\mathsf{seed}_1$, ..., $\mathsf{seed}_{M-1}$, using $\mathsf{usk}_c$ and the corresponding hint index $i$, where $i \in [0, M-1]$. For each seed $\mathsf{seed}_i$, $\mathcal{C}$ derives $(\mathsf{off}_i, \mathsf{mask}_i)$, and computes the exact database indices $x_{i,k}$ for each hint. The client then locally constructs a compact hint-membership table $T$ mapping each database index $x \in [N]$ to a list of indices of the hints that cover it. Table $T$ allows the client to quickly identify (in $O(1)$) which hints contain the database index that $\mathcal{C}$ is interested in, thereby eliminating the need for redundant seed re-computation. We will elabrate more on usage of Hint-membership table in Section~\ref{subsec:query}: online query phase.
+
+\subsection{Online Query}
+\label{subsec:query}
+
+Assume the client $\mathcal{C}$ wants to retrieve $\mathsf{DB}[x^*]$ for some $x^* \in [N]$ where $x^*$ belongs to partition $k^*=\lfloor x^*/m \rfloor$. The following steps are executed between $\mathcal{C}$ and $\mathcal{S}_Q$ \textbf{only}.
+
+\textbf{Step 1 (Hint Selection):} First, we let $\mathcal{C}$ consults the hint-membership table $T$ to identify a list $l$ of hints that contain $x^*$ in $O(1)$ time. Subsequently, $\mathcal{C}$ uniformly samples a hint $j$ from list $l$. Naturally, $x_{j,k^*} = x^*$. Finally, $\mathcal{C}$ retrieves $j$'s parities $\rho_{s,j}$ and $\rho_{v,j}$ from \hint.
+
+\textbf{Step 2 (Query Patching):} The client $\mathcal{C}$ uniformly samples a replacement index $z$ from the $m$ records within the identical partition $k^*$. (Note: With a probability of $1/m$, the sampled $z$ is exactly $x^*$. This inherently randomizes the query distribution and perfectly masks the client's intent, which we will formally prove in the Security Analysis section). 
+
+To patch the query, $\mathcal{C}$ modifies the locally derived strings $(\mathsf{off}_j, \mathsf{mask}_j)$ as follows:
+\begin{itemize}
+    \item ($\mathsf{off}'_j$): $\mathcal{C}$ replaces the $k^*$-th chunk of $\mathsf{off}_j$: $\mathsf{off}_j^{(k^*)}$ with the $\log_2 m$-bit binary representation of $z \bmod m$, which is the local offset of $z$ within partition $k^*$. All other chunks' offset remain unchanged.
+    \item($\mathsf{mask}'_j$): $\mathcal{C}$ flips the $k^*$-th boolean bit of $\mathsf{mask}_j$, generating a new mask bit $b'_{j,k^*} = 1 \oplus b_{j,k^*}$. All other bits remain unchanged.
+\end{itemize}
+
+\textbf{Step 3 (Transmission):} $\mathcal{C}$ transmits the patched query tuple $(\mathsf{off}'_j, \mathsf{mask}'_j)$ to the Query Server $\mathcal{S}_Q$.
+
+\textbf{Step 4 (Server Response):} Upon receiving the query, $\mathcal{S}_Q$ parses $\mathsf{off}'_j$ to identify the queried indices $\mathbf{q} = (q_0, \dots, q_{n-1})$ across the $n$ partitions. $\mathcal{S}_Q$ then computes two parity using the patched mask vector:
+$$ \mathcal{T}_s = \bigoplus_{k=0}^{n-1} \mathsf{DB}[q_k], \qquad \mathcal{T}_v = \bigoplus_{k=0}^{n-1} b'_{j,k} \cdot \mathsf{DB}[q_k] $$
+and returns $(\mathcal{T}_s, \mathcal{T}_v)$ to the $\mathcal{C}$.
+
+\textbf{Step 5 (Local Recovery):} $\mathcal{C}$ leverages the server's responses and its locally stored original parities $(\rho_{s,j}, \rho_{v,j})$ to recover $\mathsf{DB}[x^*]$. First, $\mathcal{C}$ computes the symmetric difference $\Delta_s = \rho_{s,j} \oplus \mathcal{T}_s$, which perfectly cancels out all non-target partitions, yielding $\Delta_s = \mathsf{DB}[x^*] \oplus \mathsf{DB}[z]$. Next, $\mathcal{C}$ computes the masked difference $\Delta_v = \rho_{v,j} \oplus \mathcal{T}_v$. Because exactly one mask bit was flipped, $\Delta_v$ isolates one of the two records. $\mathcal{C}$ recovers the target $\mathsf{DB}[x^*]$ conditionally based on the original mask bit $b_{j,k^*}$:
+
+Case 1: $b_{j,k^*} = 1$ (flipped to $0$), $\Delta_v = \mathsf{DB}[x^*]$. And $\mathcal{C}$ can also retrieve the non-target data $\mathsf{DB}[z] = \Delta_s \oplus \Delta_v$.
+
+Case 2: $b_{j,k^*} = 0$ (flipped to $1$), $\Delta_v = \mathsf{DB}[z]$. Thus, $\mathsf{DB}[x^*] = \Delta_s \oplus \Delta_v$.
+
+We can see that in both cases, $\mathcal{C}$ recovers $\mathsf{DB}[x^*]$.
+
+\textbf{Step 6 (State Maintenance and Replenishment):} Notice that during the local recovery in Step 5, the client effectively learns both $\mathsf{DB}[x^*]$ and $\mathsf{DB}[z]$ in one single query. The client leverages this to maintain the uniformity of hint coverage. 
+
+If $z \neq x^*$, $\mathcal{C}$ consults the hint-membership table $T$ to identify another active hint $j'$ from the \hint that covers $z$ in $O(1)$ time. $\mathcal{C}$ logically replaces $z$ with $x^*$ in hint $j'$ by updating its parities:
+$$ \rho_{s,j'} \leftarrow \rho_{s,j'} \oplus \mathsf{DB}[z] \oplus \mathsf{DB}[x^*] $$
+(The masked parity $\rho_{v,j'}$ is updated similarly if its corresponding mask bit is $1$). $\mathcal{C}$ then updates table $T$ to reflect that hint $j'$ now covers $x^*$ instead of $z$. If $z = x^*$, this parity update is skipped as replacing $x^*$ with itself does not change the hint's coverage.
+
+Following the update, $\mathcal{C}$ performs a local cleanup to prevent hint reuse. The consumed hint $j$ is permanently deleted from the \hint, and its ID is removed from all associated index entries in $T$. Finally, $\mathcal{C}$ pops a fresh hint $c$ from the \hbuffer, inserts its index and parities into the \hint, and registers its ID in $T$ under all database indices covered by this new hint.
+This delicate replacement strategy guarantees that the distribution of active hints covering any index (especially the target $x^*$) remains statistically invariant, thereby strictly maintaining the correctness and privacy for future queries. 
+
+Remark (Off-Critical-Path Maintenance): While expanding a fresh hint incurs an $O(\sqrt{N})_p$ PRG cost, this state maintenance is executed strictly as a background thread after the query resolves. Consequently, the user-facing blocking computation is reduced to a mere $O(B)_\oplus$ algebraic cancellation, completely circumventing the $O(\lambda\sqrt{N})_p$ online bottleneck present in prior works like Pirex.
+
+\subsection{Asynchronous Batch Hint Refresh}
+\label{subsec:refresh}
+
+A natural question to ask is that, what happened if the client $\mathcal{C}$ used up all of the hint in \hbuffer? We let $\mathcal{C}$ triggers an asynchronous batch refresh exclusively with the Hint Server $\mathcal{S}_H$ after every $K$ queries (or when the number of available hints in the \hbuffer drops below a predefined threshold). 
+
+\textbf{Step 1 (Lightweight Request):} $\mathcal{C}$ sends a minimal batch request to $\mathcal{S}_H$. To eliminate uplink overhead, this request simply comprises a synchronized sequential counter (or $K$ lightweight PRG seeds) indicating the next batch of hints to be generated.
+
+\textbf{Step 2 (Server Computation):} Utilizing the synchronized counter and the client's identity, $\mathcal{S}_H$ generates $K$ fresh hints the same way as we described in Section~\ref{subsec:preprocessing}.
+
+\textbf{Step 3 (Local Enqueue):} $\mathcal{S}_H$ returns the batch of $K$ parity tuples to the client. Upon receipt, $\mathcal{C}$ simply enqueues these fresh hints directly into its local \hbuffer.
+
+Note that online queries contact \textbf{only} $\mathcal{S}_Q$ (achieving 1-RTT and constant inbound bandwidth), while hint generation is completely offloaded to infrequent, asynchronous batches on $\mathcal{S}_H$. This effectively halves the online communication cost compared to standard symmetric two-server models.
+
+
+
+
+\noindent\emph{\underline{Correctness.} } In the following,  we will show  the correctness of our proposed AsymPirex scheme by using Theorem~\ref{thm:correctness}.
+
+
+\begin{theorem}[Correctness]
+\label{thm:correctness}
+For any target index $x^* \in [N]$, the proposed AsymPirex scheme guarantees that the client $\mathcal{C}$ successfully recovers the exact record $\mathsf{DB}[x^*]$ except with negligible probability $\nu(\lambda)\approx  e^{-\lambda}$, where  $\lambda$ is the statistical security parameter.
+\end{theorem}
+
+\begin{proof}
+The correctness of our scheme relies on three sequential conditions: (1) the existence of a covering hint in the client's local \hint (AHS),  (2) the exactness of the algebraic local recovery, and (3) Hint Distribution Invariance. 
+% TODO: how to name this? Hint Distribution Invariance or Hint Coverage Invariance
+
+\textbf{1. Probability of Hint Existence:} 
+Let $k^* = \lfloor x^*/m \rfloor$ be the target partition index. During preprocessing, the $\mathsf{PRG}$ selects one record uniformly at random from the $m$ available records in each partition. Therefore, the probability that a single generated hint covers $x^*$ is precisely $1/m$. Since we assume $n = m = \sqrt{N}$, this probability is $1/\sqrt{N}$. 
+
+For a client holding an \hint of size $M = \lambda \sqrt{N}$, the probability that \textit{none} of the $M$ active hints contain $x^*$ is given by:
+\begin{align}
+    \Pr\left[x^* \notin \text{AHS}\right] &= \Pr\left[\forall i \in [0, M-1], x_{i,k^*} \neq x^*\right] \nonumber \\
+    &= \left(1 - \frac{1}{\sqrt{N}}\right)^{M} \nonumber = \left(1 - \frac{1}{\sqrt{N}}\right)^{\lambda \sqrt{N}} \\
+    &\leq \left(\frac{1}{e}\right)^{\lambda} \approx \nu(\lambda).
+\end{align}
+Thus, Step 1 of the online query phase will successfully locate a covering hint $i$ with overwhelming probability $1 - \nu(\lambda)$.
+
+\textbf{2. Algebraic Exactness:}
+Given that a covering hint $i$ is found, the client replaces $x^*$ with a dummy index $z$ in the partition $k^*$  and patches the query strings $(\mathsf{off}'_i, \mathsf{mask}'_i)$. The Query Server returns $\mathcal{T}_s = \bigoplus_{k=0}^{n-1} \mathsf{DB}[q_k]$ and $\mathcal{T}_v = \bigoplus_{k=0}^{n-1} b'_{i,k} \cdot \mathsf{DB}[q_k]$.
+
+During local recovery, $\mathcal{C}$ computes the symmetric difference $\Delta_s = \rho_{s,i} \oplus \mathcal{T}_s$. Since $q_k = x_{i,k}$ for all non-target partitions ($k \neq k^*$), and $q_{k^*} = z$, all non-target records perfectly cancel out due to the involution property of XOR, yielding $\Delta_s = \mathsf{DB}[x^*] \oplus \mathsf{DB}[z]$.
+
+Next, $\mathcal{C}$ computes the masked difference $\Delta_v = \rho_{v,i} \oplus \mathcal{T}_v$. Because exactly one mask bit was flipped in the patched query (i.e., $b'_{i,k^*} = 1 \oplus b_{i,k^*}$), $\Delta_v$ isolates exactly one record based on the original bit $b_{i,k^*}$:
+\begin{itemize}
+    \item If $b_{i,k^*} = 1$, the server's mask bit is $0$, effectively removing $\mathsf{DB}[z]$ from $\mathcal{T}_v$. Thus, $\Delta_v = \mathsf{DB}[x^*]$.
+    \item If $b_{i,k^*} = 0$, the server's mask bit is $1$, including $\mathsf{DB}[z]$ in $\mathcal{T}_v$. Thus, $\Delta_v = \mathsf{DB}[z]$, and the target is subsequently recovered by computing $\Delta_s \oplus \Delta_v = \mathsf{DB}[x^*]$.
+\end{itemize}
+In both cases, the target record $\mathsf{DB}[x^*]$ is successfully recovered. 
+
+
+\textbf{3. Hint Distribution Invariance:}
+To ensure long-term correctness, the system must guarantee that the number of active hints covering any database entry does not deplete over time. Let $\mathbb{E}[\Delta_y]$ denote the expected change in number of hints covering an arbitrary database index $y$ in the membership table $T$ after one complete query cycle (as shown in~\ref{subsec:query} Step 1-6). We want to prove that $\mathbb{E}[\Delta_y] = 0, \forall y \in [N]$, indicating that the expected coverage for every index remains invariant after a cycle. Let's analyze this in three mutually exclusive cases:
+
+\begin{itemize}
+    \item \textit{Case 1: The target database index ($y = x^*$):}
+    The queried hint $i$ covering $x^*$ is consumed ($\Delta = -1$). During state maintenance, if the sampled dummy index $z \neq x^*$ (which occurs with probability $\frac{m-1}{m}$), $\mathcal{C}$ updates another hint covering $z$ to cover $x^*$ instead ($\Delta = +1$). Finally, the fresh hint $c$ popped from the \hbuffer covers $x^*$ with probability $\frac{1}{m}$ ($\Delta = +1$). 
+    The expected change is:
+    $$\mathbb{E}[\Delta_{x^*}] = -1 + \left(1 \cdot \frac{m-1}{m}\right) + \left(1 \cdot \frac{1}{m}\right) = 0$$
+
+    \item \textit{Case 2: A non-target database index in the target partition ($y \in k^*, y \neq x^*$):}
+    % Database index $y$ is not in the consumed hint $i$ ($\Delta = 0$). During state maintenance, if $\mathcal{C}$ happens to sample $y$ as the dummy index $z$, which will happen if $z \neq x^*$ and $z$ is exactly $y$ (which probability $\frac{m-1}{m}$ (the probability that $z \neq x^*$) $ \cdot \frac{1}{m-1}$ (the probability that $z$ is exactly $y$ given $z \neq x^*$)$ = \frac{1}{m}$), some hint covering $y$ is modified to cover $x^*$, meaning $y$ loses a hint ($\Delta = -1$). The fresh hint $c$ covers $y$ with probability $\frac{1}{m}$ ($\Delta = +1$).
+    Element $y$ is not covered by the consumed hint $i$ ($\Delta = 0$). During state maintenance, $\mathcal{C}$ performs a hint update only if the sampled dummy index $z \neq x^*$ (which occurs with probability $\frac{m-1}{m}$). Conditioned on this update occurring, the probability that $y$ is exactly the chosen dummy index is $\frac{1}{m-1}$. Therefore, the overall probability that $y$ is selected as $z$ is $\frac{m-1}{m} \cdot \frac{1}{m-1} = \frac{1}{m}$. When this happens, a hint currently covering $y$ is modified to cover $x^*$, causing $y$ to lose one hint ($\Delta = -1$). Finally, the fresh hint $c$ popped from the \hbuffer covers $y$ with probability $\frac{1}{m}$ ($\Delta = +1$).
+    The expected change is:
+    $$\mathbb{E}[\Delta_{y}] = 0 + \left(-1 \cdot \frac{1}{m}\right) + \left(1 \cdot \frac{1}{m}\right) = 0$$
+
+    \item \textit{Case 3: A database index in other partitions ($y \notin k^*$):}
+    The consumed hint $i$ covers exactly one uniformly random database index in $y$'s partition, so $y$ loses a hint with probability $\frac{1}{m}$ ($\Delta = -1$). The state maintenance phase does not affect other partitions ($\Delta = 0$). The fresh hint $c$ covers $y$ with probability $\frac{1}{m}$ ($\Delta = +1$).
+    The expected change is:
+    $$\mathbb{E}[\Delta_{y}] = \left(-1 \cdot \frac{1}{m}\right) + 0 + \left(1 \cdot \frac{1}{m}\right) = 0$$
+\end{itemize}
+
+
+Because the above three sequential conditions are satisfied, the correctness follows.
+\end{proof}
+
+
+
+
+\section{Security Analysis}
+\label{sec:security}
+
+In this section, we analyze the security of our proposed scheme in terms of privacy against each server. We show that the scheme achieves full client privacy (index hiding) against both the Query Server $S_Q$ (using Theorem~\ref{thm:privacy_sq}) and the Hint Server $S_H$ (using Theorem~\ref{thm:privacy_sh}) under the semi-honest, non-colluding model.
+
+\subsection{Privacy against the Query Server}
+\begin{theorem}[Computational Privacy against $\mathcal{S}_Q$]
+\label{thm:privacy_sq}
+Assuming the underlying $\mathsf{PRG}$ is secure, the AsymPirex scheme achieves full index privacy against a semi-honest Query Server $\mathcal{S}_Q$. The view of $\mathcal{S}_Q$ is computationally indistinguishable from uniform random noise.
+\end{theorem}
+\begin{proof}
+Privacy against $\mathcal{S}_Q$ ensures that the patched query tuple $(\mathsf{off}'_i, \mathsf{mask}'_i)$ sent during the online phase leaks absolutely no information regarding the target index $x^*$ or its partition $k^*$.
+
+Formally, let $\mathcal{V}_{\mathcal{S}_Q}(x^*)$ denote the view of $\mathcal{S}_Q$ when the client queries index $x^*$. This view consists exclusively of the patched tuple $(\mathsf{off}'_i, \mathsf{mask}'_i)$. To prove privacy, we demonstrate $\mathcal{V}_{\mathcal{S}_Q}(x^*)$ is computationally indistinguishable from a simulated view $\mathsf{Sim}$ that outputs completely uniform random strings, denoted as $\mathcal{V}_{\mathcal{S}_Q}(x^*) \approx_c \mathsf{Sim}$. We establish this via a standard hybrid argument:
+
+\textbf{Hybrid 0 (Real View):} This corresponds to the real protocol execution where $\mathcal{V}_{\mathcal{S}_Q}(x^*) = (\mathsf{off}'_i, \mathsf{mask}'_i)$. The original hint strings $(\mathsf{off}_i, \mathsf{mask}_i)$ are generated via a cryptographically secure $\mathsf{PRG}$.
+
+\textbf{Hybrid 1 (Randomized PRG):} We modify the hint generation phase. Instead of expanding a seed via $\mathsf{PRG}$, the initial strings $(\mathsf{off}_i, \mathsf{mask}_i)$ are replaced by true uniformly random strings $(U_{off}, U_{mask}) \xleftarrow{\$} \{0,1\}^{n \log_2 m} \times \{0,1\}^n$. Assuming the underlying $\mathsf{PRG}$ is secure, the distinguishing advantage between Hybrid 0 and Hybrid 1 is strictly bounded by $\mathsf{Adv}_{\mathsf{PRG}}(\lambda)$, where $\mathsf{Adv}_{\mathsf{PRG}}(\lambda)$ denotes the negligible advantage of any probabilistic polynomial-time (PPT) adversary in distinguishing the PRG output from a truly random string.
+
+In Hybrid 1, we analyze the patching operation (Step 2). The client replaces the $k^*$-th chunk of the uniform offset string with a dummy index $z$. Since $z$ is sampled uniformly at random from the $m$ available records in that partition, the patched chunk $\mathsf{off}_{i}^{\prime(k^*)}$ remains statistically uniform over $\{0,1\}^{\log_2 m}$. Crucially, with a probability of exactly $1/m$, the sampled $z$ equals $x^*$, injecting true noise into the query distribution.
+
+Furthermore, $\mathcal{C}$ deterministically flips the $k^*$-th boolean bit of the uniform mask vector. Since flipping a truly uniform random bit yields another perfectly uniform random bit, $\mathsf{mask}'_i$ remains statistically uniform over $\{0,1\}^n$.
+
+Consequently, the patched tuple in Hybrid 1 is perfectly uniform and identical to the output of a completely independent simulator $\mathsf{Sim}$ that simply generates random noise. Since $\mathsf{Sim}$ is independent of $x^*$, $\mathcal{S}_Q$ cannot identify $k^*$ or guess $x^*$ with a probability better than random guessing ($\frac{1}{N}$).
+\end{proof}
+
+\subsection{Privacy against the Hint Server}
+\begin{theorem}[Information-Theoretic Privacy against $\mathcal{S}_H$]
+\label{thm:privacy_sh}
+The AsymPirex scheme achieves perfect, information-theoretic index privacy against a semi-honest Hint Server $\mathcal{S}_H$. The advantage of $\mathcal{S}_H$ in distinguishing any queried index is exactly zero.
+\end{theorem}
+\begin{proof}
+Due to the strictly asymmetric design, $\mathcal{S}_H$ never participates in, nor observes, any online query traffic. During the asynchronous batch refresh, $\mathcal{C}$ transmits only a synchronized sequential counter (or fresh, query-independent random seeds) and performs all hint-membership table updates strictly locally. Because no query-dependent metadata or access patterns are ever transmitted back to $\mathcal{S}_H$, its view contains zero information regarding the target indices. Thus, the distinguishing advantage is trivially zero.
+\end{proof}
+
+% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section{Performance Evaluation}
+\label{sec:eval}
+
+We implement AsymPirex\footnote{The implementation of AsymPirex is available at \url{https://github.com/LikeWang10067/AsymPirex-PIR.git}} in Rust and compare it with a Rust reconstruction of base Pirex~\cite{NguyenGH24} and the public Piano artifact~\cite{ZhouPSZ23}. Our experiments run in release mode on an Apple~M1 machine with 8~GB RAM. For AsymPirex and Pirex, network costs are derived from measured message sizes under a shared 100~Mbps, 60~ms RTT model.
+
+We highlight some key distinctions between the 3 protocols in table~\ref{tab:protocol}. We can see that  our scheme completely eliminates online dependence on the hint server, which allow us to use only 1 online server. Compared with Piano and Pirex, it avoids the additional $\tilde{O}(\sqrt{N})$ online client pseudorandom computation. This gives AsymPirex a significant advantage in online latency.
+
+Our empirical evaluations corroborate this theoretical analysis. For $B=256$ bytes and $N \in \{2^{12},2^{14},2^{16}\}$, AsymPirex achieves 60.06--60.17~ms online latency per query, compared with 60.28--60.84~ms for Pirex under the same 100~Mbps, 60~ms RTT network model. Furthermore, AsymPirex reduces online upload bandwidth from 280--1043~bytes (Pirex) to merely 56--288~bytes, keeps online download fixed at exactly $2B=512$~bytes, and diminishes client online computation from 0.33--1.26~ms down to 0.02--0.11~ms. The amortized end-to-end latency reflects this efficiency as well: at $N=2^{16}$, AsymPirex reaches 63.1~ms versus 71.1~ms for Pirex, with the background refresh contributing essentially zero amortized overhead.
+
+\begin{table}[!t]
+\vspace*{0.05in}
+\footnotesize
+\centering
+\caption{Comparison of protocol and implementation trade-offs}
+\label{tab:protocol}
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{4pt}
+\begin{threeparttable}
+    \begin{tabular}{@{}l c c c@{}}
+    \toprule
+     & Piano & Pirex & \textbf{AsymPirex} \\
+    \midrule
+    Online servers & 1 & 2 (parallel) & \textbf{1} \\
+    Online RTT & 1 & 1 / server & \textbf{1} \\
+    Upload/query & $\tilde{O}(\sqrt{N})$ & $\tilde{O}(\sqrt{N})$ & $\tilde{O}(\sqrt{N})$ \\
+    Download/query & $O(B)$ & $O(B)$ & $O(B)$ \\
+    Client storage & $\sim$59KB & $\sim$3.8KB & $\sim$26KB\\
+    Server storage & ~17MB & ~17MB & ~17MB \\
+    \makecell[l]{Online client \\ computation} & $O(B)_{\oplus} + \tilde{O}(\sqrt{N})_{p}$ & $O(B)_{\oplus} + \tilde{O}(\sqrt{N})_{p}$ & $O(B)_{\oplus}$ \\
+    \bottomrule
+    \end{tabular}
+    \begin{tablenotes}[para, flushleft]
+        \scriptsize 
+        \item $\oplus$ denotes bitwise XOR operations; $p$ denotes PRF/PRP operations.
+    \end{tablenotes}
+\end{threeparttable}
+\vspace{-0.75em}
+\end{table}
+
+However, we have a primary trade-off for achieving this strict role separation and single-server online path, which is a larger client storage. In our current implementation, AsymPirex stores two parity blocks per active hint alongside a local hint-membership table. For small records ($N=2^{16}$, $B=256$ bytes), this metadata introduces a noticeable footprint, leading to 26KB of client storage over the tested range, compared with 3.8KB for Pirex. However, the size of the hint-membership table scales strictly with the database size $N$ and is independent of the record size $B$. Therefore, in real-world applications involving massive payloads (e.g., gigabyte-to-terabyte scale multimedia streaming), the storage overhead contributed by this structural table becomes asymptotically negligible, making the trade-off highly practical. Due to the limitations of our academic evaluation testbed, we are currently unable to empirically showcase the scheme's storage scalability at an industrial scale, (i.e. Terabyte-scale). We plan to conduct large-scale experiments in future work to further validate this aspect of our design.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section{Conclusion}
+In this paper, we proposed \textbf{AsymPirex}, a practical asymmetric two-server PIR scheme that achieves true single-server online queries. We assign online retrievals to a Query Server and batched hint generation to a Hint Server correspondingly, which eliminates the mandatory two-server online dependency of prior OO-PIR constructions. Furthermore, our design of hint-membership tables reduces the online client computation to a mere $O(B)_\oplus$ algebraic cancellation. Future work will minimize client storage via lightweight homomorphic encryption or Bloom filters, and support dynamic databases using incremental XOR-patching.
+
+\bibliographystyle{IEEEtran}
+\bibliography{ref}
+
+
+\end{document} 
