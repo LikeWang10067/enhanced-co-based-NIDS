@@ -23,6 +23,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from matplotlib.patches import FancyBboxPatch
 from imblearn.over_sampling import SMOTE, SMOTENC
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, confusion_matrix, precision_recall_fscore_support
@@ -535,43 +536,73 @@ def plot_feature_count_comparison(results: Dict[str, Dict[str, object]], path: P
 
 
 def draw_flowchart(path: Path) -> None:
-    fig, ax = plt.subplots(figsize=(10.5, 6))
+    fig, ax = plt.subplots(figsize=(10.5, 8.2))
     ax.set_xlim(0, 10)
-    ax.set_ylim(0, 10)
+    ax.set_ylim(-1, 12)
     ax.axis("off")
 
-    boxes = [
-        (5, 9.0, "UNSW-NB15\ntrain / test split"),
-        (5, 7.4, "Categorical encoding\n+ minority class analysis"),
-        (2.8, 5.8, "Baseline TS-RF\nstandard RF evaluator"),
-        (7.2, 5.8, "ECO-TS-RF\nSMOTE + cost-sensitive RF"),
-        (5, 4.0, "Tabu Search\nfeature subset optimization"),
-        (5, 2.2, "Full-split evaluation\naccuracy, FPR, macro-F1,\nminority recall / F1"),
-        (5, 0.7, "Plots + LaTeX report"),
-    ]
-
-    for x, y, text in boxes:
-        ax.text(
-            x,
-            y,
-            text,
-            ha="center",
-            va="center",
-            fontsize=10,
-            bbox=dict(boxstyle="round,pad=0.45", facecolor="#eef4fb", edgecolor="#4c78a8"),
+    def add_box(
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        text: str,
+        *,
+        facecolor: str = "#eef4fb",
+        edgecolor: str = "#4c78a8",
+        fontsize: int = 9,
+        boxstyle: str = "round,pad=0.04,rounding_size=0.08",
+    ) -> None:
+        patch = FancyBboxPatch(
+            (x - w / 2.0, y - h / 2.0),
+            w,
+            h,
+            boxstyle=boxstyle,
+            linewidth=1.6,
+            facecolor=facecolor,
+            edgecolor=edgecolor,
         )
+        ax.add_patch(patch)
+        ax.text(x, y, text, ha="center", va="center", fontsize=fontsize)
 
-    arrows = [
-        ((5, 8.5), (5, 7.9)),
-        ((5, 6.9), (3.2, 6.2)),
-        ((5, 6.9), (6.8, 6.2)),
-        ((2.8, 5.2), (4.4, 4.3)),
-        ((7.2, 5.2), (5.6, 4.3)),
-        ((5, 3.4), (5, 2.7)),
-        ((5, 1.5), (5, 1.0)),
-    ]
-    for start, end in arrows:
-        ax.annotate("", xy=end, xytext=start, arrowprops=dict(arrowstyle="->", lw=1.8, color="#333333"))
+    def arrow(start: tuple[float, float], end: tuple[float, float], text: str | None = None) -> None:
+        ax.annotate("", xy=end, xytext=start, arrowprops=dict(arrowstyle="->", lw=1.6, color="#333333"))
+        if text:
+            ax.text(
+                (start[0] + end[0]) / 2.0,
+                (start[1] + end[1]) / 2.0 + 0.18,
+                text,
+                ha="center",
+                va="bottom",
+                fontsize=8,
+                color="#333333",
+            )
+
+    add_box(5.0, 11.0, 4.2, 0.9, "Load official UNSW-NB15\ntrain / test split")
+    add_box(5.0, 9.8, 5.0, 1.0, "Encode categorical features\n(proto, service, state)\nand detect minority classes")
+    add_box(5.0, 8.4, 5.0, 1.0, "Initialize full feature mask,\ntabu list, cache, and search budget")
+    add_box(5.0, 7.0, 4.8, 0.95, "Generate neighbor subsets\nby toggling one feature")
+    add_box(5.0, 5.8, 4.8, 0.95, "Evaluate candidate subset")
+    add_box(2.6, 4.6, 2.5, 0.8, "Use SMOTE /\nSMOTENC?", facecolor="#fff3e6", edgecolor="#dd8452")
+    add_box(7.4, 4.6, 2.5, 0.8, "Use cost-sensitive\nRF?", facecolor="#fff3e6", edgecolor="#dd8452")
+    add_box(2.6, 3.4, 2.7, 0.85, "Oversample training\nsubset if enabled", facecolor="#f7f7f7", edgecolor="#888888")
+    add_box(7.4, 3.4, 2.7, 0.85, "Apply boosted class\nweights if enabled", facecolor="#f7f7f7", edgecolor="#888888")
+    add_box(5.0, 2.1, 5.3, 1.05, "Train RF, compute Accuracy / FPR /\nMacro-F1 / minority recall,\nthen score with J_paper or J_eco")
+    add_box(5.0, 0.9, 5.2, 0.95, "Select best admissible move,\nupdate tabu list and best subset,\nrepeat until iteration budget ends")
+    add_box(5.0, -0.3, 5.2, 0.95, "Re-evaluate best subset on full split\nand export JSON results, plots,\nconfusion matrix, and report assets")
+
+    arrow((5.0, 10.55), (5.0, 10.25))
+    arrow((5.0, 9.3), (5.0, 8.9))
+    arrow((5.0, 7.9), (5.0, 7.45))
+    arrow((5.0, 6.55), (5.0, 6.25))
+    arrow((4.2, 5.35), (2.95, 4.95), "scheme branch")
+    arrow((5.8, 5.35), (7.05, 4.95), "scheme branch")
+    arrow((2.6, 4.2), (2.6, 3.85), "yes / no")
+    arrow((7.4, 4.2), (7.4, 3.85), "yes / no")
+    arrow((3.35, 3.0), (4.4, 2.45))
+    arrow((6.65, 3.0), (5.6, 2.45))
+    arrow((5.0, 1.55), (5.0, 1.25))
+    arrow((5.0, 0.42), (5.0, 0.08))
 
     plt.tight_layout()
     plt.savefig(path, dpi=220)

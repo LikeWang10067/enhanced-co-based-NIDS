@@ -114,14 +114,6 @@ In our own reproduction of TS-RF, the baseline detector exhibited exactly this b
 
 We call our extension \textbf{ECO-TS-RF}, where ``ECO'' stands for \emph{Enhanced Combinatorial Optimization}. The design objective is not to replace the base TS-RF framework, but to keep its wrapper-based search logic while making the evaluation criterion sensitive to minority attack detection.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.98\columnwidth]{figures/eco_ts_rf_flowchart.png}
-\caption{Overview of the proposed ECO-TS-RF pipeline. The original TS-RF search structure is preserved, while the evaluator is augmented with imbalance-aware learning and a minority-aware cost function.}
-\label{fig:flowchart}
-\vspace{-0.1in}
-\end{figure}
-
 \subsection{Design Rationale}
 
 The original TS-RF starts from the full feature set and iteratively toggles one feature at a time to explore neighboring subsets. For each subset, a Random Forest model is trained and the resulting accuracy, false positive rate, and feature count are combined into a scalar objective. The weakness of this design is that the evaluator is blind to per-class asymmetry. If minority attacks are still misclassified but the majority classes dominate the accuracy term, the search may still consider the subset attractive.
@@ -217,6 +209,14 @@ The underlying Tabu Search mechanism remains the same. We still start from the f
 \end{algorithmic}
 \end{algorithm}
 
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/eco_ts_rf_flowchart.png}
+\caption{Flowchart of the proposed ECO-TS-RF feature selection method. The pipeline begins from the official split, evaluates candidate subsets with scheme-specific balancing options, updates the tabu-search state, and finally re-evaluates the selected subset on the full split.}
+\label{fig:flowchart}
+\vspace{-0.1in}
+\end{figure}
+
 \section{Experiments and Results}
 \label{sec:eval}
 
@@ -238,9 +238,92 @@ We report the following metrics: overall accuracy, false positive rate (after co
 
 \subsection{Implementation Details}
 
-We implemented the full ECO-TS-RF pipeline in Python. The workflow first loads the official train/test split, encodes categorical features (\texttt{proto}, \texttt{service}, and \texttt{state}), and then runs wrapper-based feature search with cached subset evaluation. To keep the computational budget manageable, the tabu-search stage operates on a stratified subset of the official training and testing data, while the final selected feature subset is always re-evaluated on the complete official split. This strategy preserves fair comparison across schemes while keeping the search process practical on a workstation-class machine.
+We implemented the full ECO-TS-RF pipeline in Python. Compared with the earlier baseline reproduction, the extended implementation introduces three practical components that are directly reflected in the code: (i) explicit minority-class identification, (ii) imbalance-aware subset evaluation, and (iii) multi-scheme comparative experimentation. The workflow first loads the official train/test split, encodes categorical features (\texttt{proto}, \texttt{service}, and \texttt{state}), and then runs wrapper-based feature search with cached subset evaluation. To keep the computational budget manageable, the tabu-search stage operates on a stratified subset of the official training and testing data, while the final selected feature subset is always re-evaluated on the complete official split. This strategy preserves fair comparison across schemes while keeping the search process practical on a workstation-class machine.
 
-The cost-sensitive Random Forest uses balanced class weights and then boosts the weights of minority classes. The SMOTE-based variants use SMOTENC so that categorical features are handled correctly during oversampling. In all cases, the final model is retrained using the selected subset before reporting the metrics shown in this section. This design is important because the search stage is only a proxy for subset ranking; the final reported performance corresponds to a full evaluation of the discovered subset.
+The first implementation change is the introduction of an \emph{imbalance-aware objective}. Instead of relying only on the original paper's cost, the code keeps both the baseline objective and a new ECO objective. The new objective increases the search pressure on minority-class recall by explicitly defining a minority error term:
+
+\begin{framed}
+\noindent\textbf{Code Snippet 1: paper cost vs. ECO cost}
+{\footnotesize
+\begin{verbatim}
+def paper_cost(accuracy, n_features, fpr):
+    error = 100.0 - accuracy
+    return (0.333 * error
+            + 0.333 * n_features
+            + 0.333 * fpr)
+
+def eco_cost(acc, n_features, fpr, min_recall):
+    error = 100.0 - acc
+    minority_error = 100.0 - min_recall
+    return (0.25 * error
+            + 0.15 * n_features
+            + 0.20 * fpr
+            + 0.40 * minority_error)
+\end{verbatim}
+}
+\end{framed}
+
+This change is conceptually important because it lets the same combinatorial search engine optimize for different operational objectives. In the baseline \texttt{TS-RF} scheme, the search is guided by the original paper cost, while in all ECO variants the search is guided by the minority-aware cost.
+
+The second implementation change is the design of a \emph{unified evaluator} that can optionally apply cost-sensitive learning and/or oversampling before fitting the Random Forest. In the code, minority classes are first detected from the training distribution, then class weights are computed and amplified for rare classes, and finally SMOTE or SMOTENC is conditionally applied according to the selected scheme:
+
+\begin{framed}
+\noindent\textbf{Code Snippet 2: imbalance-aware evaluator}
+{\footnotesize
+\begin{verbatim}
+class_weight = None
+if scheme.use_cost_sensitive:
+    class_weight = compute_class_weight_map(
+        y_train,
+        minority_classes,
+        scheme.minority_boost,
+    )
+
+if scheme.use_smote:
+    sampler = build_sampler(feats, y_train)
+    if sampler is not None:
+        X_train, y_train = sampler.fit_resample(
+            X_train, y_train
+        )
+
+model = RandomForestClassifier(
+    n_estimators=n_estimators,
+    random_state=scheme.random_state,
+    n_jobs=1,
+    class_weight=class_weight,
+)
+\end{verbatim}
+}
+\end{framed}
+
+The use of \texttt{build\_sampler()} is also an engineering detail worth noting. Because the feature space contains both continuous and categorical attributes, the implementation chooses \texttt{SMOTENC} whenever categorical columns are present. This avoids corrupting categorical semantics during oversampling and is one of the reasons why categorical features are encoded before the search begins.
+
+The third implementation change is that the search loop itself remains structurally similar to the original TS-RF, but the evaluator is now fully modular. The \texttt{EcoTabuSearchRF} class generates neighboring masks, reuses cached evaluations, and ranks candidate subsets by either \texttt{paper\_cost} or \texttt{eco\_cost}. This means the search mechanism is stable, while the optimization target becomes configurable. At the experiment level, the code then instantiates four schemes under the same framework:
+
+\begin{framed}
+\noindent\textbf{Code Snippet 3: multi-scheme experiment setup}
+{\footnotesize
+\begin{verbatim}
+schemes = [
+    SchemeConfig(
+        name="TS-RF",
+        use_smote=False,
+        use_cost_sensitive=False,
+        selection_cost="paper",
+    ),
+    SchemeConfig(
+        name="ECO-TS-RF-CS",
+        use_smote=False,
+        use_cost_sensitive=True,
+        selection_cost="eco",
+    ),
+    # SMOTE and Hybrid configs omitted for space
+]
+\end{verbatim}
+}
+\end{framed}
+
+This structure allows the code to run a single orchestrated experiment, save all best subsets, re-evaluate them on the full official split, and then automatically export figures, history traces, confusion matrices, and JSON summaries. In other words, the implementation is not just a proof-of-concept of the algorithmic idea; it is a full comparative evaluation framework that turns the research proposal into a reproducible experimental pipeline.
 
 \subsection{Overall Comparison}
 
