@@ -30,7 +30,7 @@ from sklearn.preprocessing import OrdinalEncoder
 
 RAW_DATA_DIR = ROOT / "raw_data"
 RESULTS_DIR = ROOT / "results"
-REPORTS_DIR = ROOT / "reports"
+REPORTS_DIR = ROOT / "report"
 
 TRAIN_PATH = RAW_DATA_DIR / "unsw_train.parquet"
 TEST_PATH = RAW_DATA_DIR / "unsw_test.parquet"
@@ -135,7 +135,6 @@ def false_positive_rate_percent(y_true: pd.Series, y_pred: Sequence[str]) -> flo
 
 
 def cost_from_metrics(accuracy: float, n_features: int, fpr: float) -> float:
-    # The paper uses Eq. (3) with equal weights w1 = w2 = w3 = 0.333.
     error = 100.0 - accuracy
     return 0.333 * error + 0.333 * n_features + 0.333 * fpr
 

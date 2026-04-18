@@ -116,7 +116,15 @@ We call our extension \textbf{ECO-TS-RF}, where ``ECO'' stands for \emph{Enhance
 
 \subsection{Design Rationale}
 
-The original TS-RF starts from the full feature set and iteratively toggles one feature at a time to explore neighboring subsets. For each subset, a Random Forest model is trained and the resulting accuracy, false positive rate, and feature count are combined into a scalar objective. The weakness of this design is that the evaluator is blind to per-class asymmetry. If minority attacks are still misclassified but the majority classes dominate the accuracy term, the search may still consider the subset attractive.
+The original TS-RF starts from the full feature set and iteratively toggles one feature at a time to explore neighboring subsets. For each subset, a Random Forest model is trained and the resulting accuracy, false positive rate, and feature count are combined into a scalar objective. The weakness of this design is that the evaluator is blind to per-class asymmetry. If minority attacks are still misclassified but the majority classes dominate the accuracy term, the search may still consider the subset attractive. The overview flowchart in Figure~\ref{fig:flowchart} illustrates the proposed ECO-TS-RF pipeline. 
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/eco_ts_rf_flowchart.png}
+\caption{Flowchart of the proposed ECO-TS-RF feature selection method. The pipeline begins from the official split, evaluates candidate subsets with scheme-specific balancing options, updates the tabu-search state, and finally re-evaluates the selected subset on the full split.}
+\label{fig:flowchart}
+\vspace{-0.1in}
+\end{figure}
 
 Our extension modifies the wrapper in two orthogonal ways:
 \begin{itemize}
@@ -209,14 +217,6 @@ The underlying Tabu Search mechanism remains the same. We still start from the f
 \end{algorithmic}
 \end{algorithm}
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.98\columnwidth]{figures/eco_ts_rf_flowchart.png}
-\caption{Flowchart of the proposed ECO-TS-RF feature selection method. The pipeline begins from the official split, evaluates candidate subsets with scheme-specific balancing options, updates the tabu-search state, and finally re-evaluates the selected subset on the full split.}
-\label{fig:flowchart}
-\vspace{-0.1in}
-\end{figure}
-
 \section{Experiments and Results}
 \label{sec:eval}
 
@@ -231,6 +231,8 @@ We evaluate all schemes on the official UNSW-NB15 temporal split~\cite{moustafa2
 \label{fig:classdist}
 \vspace{-0.1in}
 \end{figure}
+
+Figure~\ref{fig:classdist} makes the imbalance issue visually explicit. The dominant Normal and Generic classes occupy most of the training distribution, while the rare classes form very small bars in comparison. This matters because a wrapper method guided mainly by aggregate accuracy can obtain a seemingly good operating point simply by favoring the majority structure of the dataset. As a result, the figure is not only descriptive; it also justifies why minority-aware evaluation is necessary in our extension.
 
 All methods share the same controlled search budget so that the comparison reflects the evaluator design rather than brute-force compute. In the current simulation-oriented study, we use a lightweight tabu-search budget with a small neighborhood size and a reduced search subset. This design choice is necessary because each wrapper step retrains a Random Forest and the SMOTE-based variants are substantially more expensive than the baseline. The final selected subset of each scheme is then re-evaluated on the full official train/test split.
 
@@ -364,6 +366,8 @@ The aggregate trends are instructive:
     \item \textbf{Alarm quality:} among the enhanced methods, ECO-TS-RF-CS is the only one that also improves FPR, reducing it from 23.67\% to 23.16\%.
 \end{itemize}
 
+Figure~\ref{fig:overall} complements Table~\ref{tab:overall-results} by making the trade-off pattern easier to see at a glance. The baseline bar remains highest in accuracy, but the ECO variants clearly dominate it on minority recall. The figure also shows why ECO-TS-RF-CS is the most balanced scheme in our current setting: its gain in Macro-F1 and minority recall is not accompanied by the FPR increase seen in the SMOTE-based variants. In other words, the visual pattern confirms that our extension does not merely shift performance arbitrarily; it reshapes the operating point toward minority sensitivity.
+
 These results suggest that the best extension depends on the deployment objective. Under the current search budget, ECO-TS-RF-CS is the strongest overall variant because it achieves the best Macro-F1, the best minority macro-recall, and the lowest FPR among the enhanced schemes. SMOTE and hybrid variants remain useful when one wants stronger gains on specific minority classes such as Shellcode or Worms.
 
 \subsection{Minority-Class Analysis}
@@ -397,7 +401,9 @@ Worms & 18.18 & 50.00 (CS) & +31.82 \\
 \end{tabular}
 \end{table}
 
-Several observations follow. Analysis is nearly ignored by the baseline but becomes meaningfully detectable under the hybrid scheme. Backdoor benefits especially strongly from cost sensitivity, suggesting that weighting errors on this class materially affects the search objective. Shellcode benefits most from SMOTE-based oversampling, while Worms responds well to both SMOTE and cost-sensitive learning depending on the selected subset.
+Figure~\ref{fig:minority-recall} is especially important because it reveals that ``minority improvement'' is not a single uniform phenomenon. Each enhanced scheme helps a different rare class in a different way. The figure shows that Analysis and Backdoor receive their largest gains from stronger imbalance correction, whereas Shellcode is already partly detectable in the baseline and benefits more selectively from oversampling. This class-by-class view prevents us from making an overly simplified claim and shows that the enhanced evaluator changes which subsets are favored for different attack patterns.
+
+Several observations follow. Analysis is nearly ignored by the baseline but becomes meaningfully detectable under the hybrid scheme. Backdoor benefits especially strongly from cost sensitivity, suggesting that weighting errors on this class materially affects the search objective. Shellcode benefits most from SMOTE-based oversampling, while Worms responds well to both SMOTE and cost-sensitive learning depending on the selected subset. Taken together, Figure~\ref{fig:minority-recall} and Table~\ref{tab:minority-improvements} show that the main benefit of ECO-TS-RF is not higher average accuracy, but a substantial redistribution of detection capability toward the classes that matter most under imbalance.
 
 \subsection{Complexity and Selected Feature Sets}
 
@@ -410,6 +416,8 @@ The enhanced schemes selected either 39 or 40 features in the final experiment, 
 \label{fig:featurecount}
 \vspace{-0.1in}
 \end{figure}
+
+Figure~\ref{fig:featurecount} supports this interpretation visually. The bars are almost the same height across all four schemes, which means the ECO variants are not winning simply by selecting many more features. Instead, they are extracting different behavior from nearly the same feature budget by changing the evaluator and the objective. This is a useful result because it keeps the method close to the original TS-RF complexity profile in terms of subset size, even when the learning dynamics are substantially changed.
 
 The main cost of the enhanced schemes is training time. In our implementation, the SMOTE-based final evaluation is roughly an order of magnitude slower than the baseline because the oversampling step must be repeated for each candidate feature subset. This should be interpreted as part of the algorithmic trade-off: better minority detection can be bought with additional offline computation.
 
@@ -424,6 +432,8 @@ Figure~\ref{fig:confusion} shows the confusion matrix of ECO-TS-RF-CS, which is 
 \label{fig:confusion}
 \vspace{-0.1in}
 \end{figure}
+
+\noindent More specifically, the diagonal entries for Backdoor, Shellcode, and Worms are visibly stronger than one would expect from the baseline minority recall numbers, while the largest error mass still concentrates among semantically similar attack families rather than collapsing everything into Normal or Generic. This is exactly the type of error profile we want from an imbalance-aware NIDS: the model may still confuse one attack with another, but it is less likely to ignore a rare malicious event entirely. The confusion matrix therefore gives a qualitative explanation for the quantitative improvements reported earlier.
 
 \subsection{Comparison with the Original Scheme}
 
@@ -448,6 +458,8 @@ Because ECO-TS-RF remains a combinatorial optimization procedure, it is also use
 \vspace{-0.1in}
 \end{figure}
 
+\noindent The figure is also helpful for interpreting search stability. None of the schemes exhibits erratic oscillation in the best-so-far curve, which suggests that the caching logic and tabu restrictions are sufficient for this reduced experimental budget. At the same time, the separation between the baseline curve and the ECO curves indicates that the schemes are not merely following the same path with different labels; they are exploring different effective optima because they are being scored differently. In that sense, Figure~\ref{fig:searchhistory} provides optimization-level evidence that the proposed extension changes the search behavior itself, not only the final classifier training stage.
+
 \subsection{Operational Interpretation}
 
 The results can also be interpreted from a cyber-defense perspective. In operational IDS deployment, the cost of missing a rare attack can be much higher than the cost of slightly reduced global accuracy. For example, the baseline TS-RF achieves higher aggregate accuracy, but it almost ignores Analysis traffic and misses most Backdoor samples. From a blue-team standpoint, such a detector may look strong in aggregate while still being weak against low-frequency but meaningful attacks. ECO-TS-RF addresses this mismatch by treating minority recall as a first-class optimization target rather than a secondary afterthought.
@@ -462,10 +474,9 @@ Our experiments on the official UNSW-NB15 split show that the extension is usefu
 
 Several directions remain open for future work:
 \begin{itemize}
-    \item \textbf{Larger search budgets:} the current study used a controlled lightweight search budget to keep all variants comparable. Running longer tabu search with multiple seeds would likely yield stronger subsets and more stable estimates.
-    \item \textbf{Alternative imbalance objectives:} future work could replace minority recall with class-specific cost models, geometric mean, or per-class threshold optimization.
+    \item \textbf{Larger search budgets:} the current study used a lightweight search budget to keep all variants comparable. Running longer tabu search with multiple seeds would likely yield stronger subsets.
+    \item \textbf{Alternative imbalance objectives:} I will replace minority recall with class-specific cost models, geometric mean, or per-class threshold optimization.
     \item \textbf{Stronger classifiers:} the same ECO wrapper can be paired with Extra Trees, XGBoost, LightGBM, or deep tabular models.
-    \item \textbf{Cross-dataset validation:} an important next step is to test whether the minority-aware subsets generalize beyond UNSW-NB15 to newer intrusion datasets.
 \end{itemize}
 
 \bibliographystyle{IEEEtran}
